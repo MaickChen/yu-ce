@@ -81,7 +81,7 @@ main{padding:0 12px}
 }
 .finder .ph{width:96px;opacity:.8}
 .finder p{margin:0;color:var(--ink2);font-size:14px}
-.finder img{max-width:100%;max-height:320px;border-radius:12px;display:block}
+.finder img{max-width:100%;max-height:320px;width:auto;height:auto;object-fit:contain;border-radius:12px;display:block;image-rendering:pixelated}
 .finder.has{border-style:solid;padding:8px;background:#efe3c8}
 .actions{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
 .btn{border:1px solid var(--line);background:var(--paper2);border-radius:14px;min-height:50px;padding:10px 14px;font-size:16px;display:flex;align-items:center;justify-content:center;gap:8px}
@@ -174,3 +174,18 @@ main{padding:0 12px}
 .sheet .actions{margin-top:12px}
 .toast{position:fixed;left:50%;bottom:calc(var(--tab-h) + 16px);transform:translateX(-50%);background:rgba(43,38,32,.92);color:#fbf5e6;padding:10px 16px;border-radius:99px;font-size:14px;z-index:30;transition:opacity .3s}
 .toast[hidden]{display:none}
+
+
+/* 像素画：放大后仍是方块，不做模糊插值 */
+.fish-svg, .samples img, .finder img, .entry .thumb svg {
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+.finder .ph { width: 168px; height: 98px; opacity: .85; }
+.entry .thumb {
+  width: 84px; height: 64px; flex: none; border-radius: 8px; background: #e9dec5;
+  display: grid; place-items: center; overflow: hidden;
+}
+.entry .thumb svg { width: 80px; height: 48px; }
+.slot .art { height: 74px; }
+.slot svg { height: 74px; }

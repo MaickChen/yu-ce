@@ -7,12 +7,13 @@
   const byId = Object.fromEntries(SPECIES.map((s) => [s.id, s]));
 
   // 示例钓友：内置示例数据，不是真人
+  // 按旧版 30 种时的比例，换算到现在的图鉴总数
   const SAMPLE_ANGLERS = [
-    { name: "老码头", lit: 21 },
-    { name: "溪边阿婆", lit: 14 },
-    { name: "夜钓小陈", lit: 9 },
-    { name: "周末渔夫", lit: 4 },
-  ];
+    { name: "老码头", ratio: 21 / 30 },
+    { name: "溪边阿婆", ratio: 14 / 30 },
+    { name: "夜钓小陈", ratio: 9 / 30 },
+    { name: "周末渔夫", ratio: 4 / 30 },
+  ].map((a) => ({ name: a.name, lit: Math.max(1, Math.round(a.ratio * TOTAL)) }));
 
   const SAMPLES = [
     { file: "samples/sample-liyu.svg", label: "示例图 1" },
@@ -89,6 +90,7 @@
       if (filter === "lit") return lit.has(s.id);
       if (filter === "missing") return !lit.has(s.id);
       if (filter === "fresh") return s.water === "淡水";
+      if (filter === "estuary") return s.water === "河口";
       if (filter === "sea") return s.water === "近海";
       return true;
     });
@@ -136,7 +138,7 @@
   function resetShoot() {
     pending = null; chosen = null;
     $("finder").classList.remove("has");
-    $("finder").innerHTML = '<svg class="ph" viewBox="0 0 220 134" aria-hidden="true"><path d="M30,67 C60,30 140,30 170,67 C140,104 60,104 30,67Z M170,67 L200,44 L196,67 L200,90Z" fill="#cbb98f"/></svg><p id="finderHint">拍一条鱼，或从相册选一张</p>';
+    $("finder").innerHTML = SVG("liyu", false).replace("fish-svg", "fish-svg ph") + '<p id="finderHint">拍一条鱼，或从相册选一张</p>';
     $("confirmBox").hidden = true;
     $("resultBox").hidden = true;
     $("samplesBox").hidden = false;
@@ -311,7 +313,7 @@
     }
     el.innerHTML = state.catches.map((c) => {
       const s = byId[c.speciesId];
-      return '<div class="entry"><img alt="' + s.name + '的照片" src="' + c.photo + '"><div class="info">' +
+      return '<div class="entry"><div class="thumb" aria-hidden="true">' + SVG(c.speciesId, true) + '</div><div class="info">' +
         '<div class="n">' + s.name + (c.sample ? '<span class="badge-sample">示例图</span>' : "") + "</div>" +
         '<div class="m">估算 ' + c.lenCm + " 厘米 · " + fmtJin(c.jin) + " 斤</div>" +
         '<div class="t">' + fmtTime(c.at) + "</div></div></div>";
