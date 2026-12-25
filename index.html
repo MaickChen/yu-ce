@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f3e9d2">
+<title>鱼册 · 钓鱼图鉴</title>
+<meta name="description" content="鱼册：拍下钓到的鱼，确认鱼种，点亮你的鱼图鉴。">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='10' fill='%23b23a2e'/><text x='32' y='44' font-size='38' text-anchor='middle' fill='%23fbeede' font-family='serif'>鱼</text></svg>">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="book">
+  <header class="top">
+    <div class="seal">鱼<br>册</div>
+    <div class="brand">
+      <h1>鱼册</h1>
+      <p>钓一条，点亮一格</p>
+    </div>
+    <button class="icon-btn" id="btnSettings" aria-label="设置">⚙</button>
+  </header>
+
+  <section class="progress" aria-live="polite">
+    <div class="row">
+      <div class="big">已点亮 <b id="litCount">0</b> / <span id="totalCount">30</span></div>
+      <div class="pct" id="pctText">0%</div>
+    </div>
+    <div class="bar"><i id="barFill" style="width:0%"></i></div>
+    <div class="missing" id="missingText"></div>
+  </section>
+
+  <main>
+    <!-- 拍鱼 -->
+    <section class="view shoot" id="view-shoot">
+      <div class="finder" id="finder">
+        <svg class="ph" viewBox="0 0 220 134" aria-hidden="true"><path d="M30,67 C60,30 140,30 170,67 C140,104 60,104 30,67Z M170,67 L200,44 L196,67 L200,90Z" fill="#cbb98f"/></svg>
+        <p id="finderHint">拍一条鱼，或从相册选一张</p>
+      </div>
+      <div class="actions">
+        <button class="btn primary" id="btnCamera">📷 拍照</button>
+        <button class="btn" id="btnAlbum">🖼 从相册选</button>
+      </div>
+      <input type="file" id="inputCamera" accept="image/*" capture="environment" hidden>
+      <input type="file" id="inputAlbum" accept="image/*" hidden>
+
+      <div class="samples" id="samplesBox">
+        <h3>没有鱼照片？试试示例图</h3>
+        <div class="strip" id="sampleStrip"></div>
+      </div>
+
+      <div class="confirm" id="confirmBox" hidden>
+        <h3>确认鱼种</h3>
+        <p class="note">本页没有接入识鱼模型，不会自动认出鱼种。下面按画面颜色给出几个参考候选，请对照照片确认，不对就改选。</p>
+        <div class="cands" id="cands"></div>
+        <button class="btn more" id="btnMore">改选其他鱼种</button>
+        <div class="allpick" id="allPick" hidden></div>
+        <div class="est">
+          <div><small>估算长度</small><b id="estLen">—</b><span>厘米</span></div>
+          <div><small>估算重量</small><b id="estJin">—</b><span>斤</span></div>
+        </div>
+        <p class="note">长度和重量按该鱼种常见体型估算，不是测量值。</p>
+        <button class="btn primary block" id="btnSave" disabled>确认，收进鱼册</button>
+      </div>
+
+      <div class="result" id="resultBox" hidden>
+        <div class="tag" id="resultTag">新点亮</div>
+        <div class="art" id="resultArt"></div>
+        <h2 id="resultName"></h2>
+        <p id="resultMeta"></p>
+        <div class="actions">
+          <button class="btn" id="btnAgain">再记一条</button>
+          <button class="btn primary" id="btnToBook">去看图鉴</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 图鉴 -->
+    <section class="view" id="view-book" hidden>
+      <div class="filters" id="filters">
+        <button class="chip on" data-filter="all">全部</button>
+        <button class="chip" data-filter="lit">已点亮</button>
+        <button class="chip" data-filter="missing">还差的</button>
+        <button class="chip" data-filter="fresh">淡水</button>
+        <button class="chip" data-filter="sea">近海</button>
+      </div>
+      <div class="grid" id="grid"></div>
+    </section>
+
+    <!-- 渔获 -->
+    <section class="view" id="view-log" hidden>
+      <div class="log" id="logList"></div>
+    </section>
+
+    <!-- 排行 -->
+    <section class="view" id="view-rank" hidden>
+      <div class="rank" id="rankList"></div>
+      <p class="ranknote">带「示例」标记的钓友是内置的示例数据，用来对比图鉴完整度，不是联网的真人排名。你的进度只存在这台设备的浏览器里。</p>
+    </section>
+  </main>
+
+  <nav class="tabs" id="tabs">
+    <button data-tab="shoot" class="on"><span class="ic">📷</span>拍鱼</button>
+    <button data-tab="book"><span class="ic">📖</span>图鉴</button>
+    <button data-tab="log"><span class="ic">🧾</span>渔获</button>
+    <button data-tab="rank"><span class="ic">🏅</span>排行</button>
+  </nav>
+</div>
+
+<div class="mask" id="detailMask" hidden><div class="sheet" id="detailSheet"></div></div>
+
+<div class="mask" id="settingsMask" hidden>
+  <div class="sheet">
+    <h2>设置</h2>
+    <p>鱼册不需要登录，也不收费。记录只保存在当前浏览器，清除浏览器数据后会丢失。</p>
+    <p id="settingsStat"></p>
+    <div class="actions">
+      <button class="btn ghost" id="btnCloseSettings">关闭</button>
+      <button class="btn danger" id="btnClear">清空本机记录</button>
+    </div>
+  </div>
+</div>
+
+<div class="mask" id="clearMask" hidden>
+  <div class="sheet center">
+    <h2>清空本机记录？</h2>
+    <p>会删除这台设备上的全部渔获记录，图鉴会全部变回剪影。此操作不能撤销。</p>
+    <div class="actions">
+      <button class="btn" id="btnClearCancel">取消</button>
+      <button class="btn primary" id="btnClearOk">确认清空</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast" hidden></div>
+
+<script src="fish.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
