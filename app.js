@@ -81,31 +81,56 @@
 
   // ---------- 图鉴 ----------
   let filter = "all";
+  let regionFilter = "all";
+  let bookQuery = "";
   let freshId = null;
+  let bookIO = null;
+  function mountLazyArt(el) {
+    if (!el || el.dataset.done) return;
+    el.dataset.done = "1";
+    el.innerHTML = SVG(el.dataset.sid, el.dataset.lit === "1");
+  }
   function renderBook() {
     const lit = litSet();
     const counts = {};
     state.catches.forEach((c) => { counts[c.speciesId] = (counts[c.speciesId] || 0) + 1; });
+    const q = bookQuery.trim().toLowerCase();
     const list = SPECIES.map((s, i) => ({ s, i })).filter(({ s }) => {
+      if (regionFilter !== "all" && (s.region || "china") !== regionFilter) return false;
+      if (q && !s.name.toLowerCase().includes(q) && !s.id.toLowerCase().includes(q)) return false;
       if (filter === "lit") return lit.has(s.id);
       if (filter === "missing") return !lit.has(s.id);
       if (filter === "fresh") return s.water === "淡水";
       if (filter === "estuary") return s.water === "河口";
       if (filter === "sea") return s.water === "近海";
+      if (filter === "offshore") return s.water === "远海";
       return true;
     });
     const grid = $("grid");
+    if (bookIO) bookIO.disconnect();
     if (!list.length) { grid.innerHTML = '<div class="empty" style="grid-column:1/-1">这里还没有鱼</div>'; return; }
-    grid.innerHTML = list.map(({ s, i }) => {
+    grid.innerHTML = list.map(({ s, i }, idx) => {
       const on = lit.has(s.id);
+      const eager = idx < 18;
+      const regTag = s.region === "global" ? "全球" : "国内";
       return '<button class="slot ' + (on ? "lit" : "locked") + (freshId === s.id ? " fresh" : "") + '" data-id="' + s.id + '">' +
-        '<span class="no">' + String(i + 1).padStart(2, "0") + "</span>" +
+        '<span class="no">' + String(i + 1).padStart(3, "0") + "</span>" +
         (on ? '<span class="stamp">获</span>' : "") +
-        '<div class="art">' + SVG(s.id, on) + "</div>" +
+        '<div class="art" data-sid="' + s.id + '" data-lit="' + (on ? "1" : "0") + '"' + (eager ? ' data-done="1">' + SVG(s.id, on) : '>') + "</div>" +
         '<div class="nm">' + s.name + "</div>" +
-        '<div class="sub">' + (on ? "已记录 " + counts[s.id] + " 次" : "未点亮 · " + s.water) + "</div>" +
+        '<div class="sub">' + (on ? "已记录 " + counts[s.id] + " 次" : regTag + " · " + s.water) + "</div>" +
         "</button>";
     }).join("");
+    if (typeof IntersectionObserver !== "undefined") {
+      bookIO = new IntersectionObserver((entries) => {
+        for (const e of entries) {
+          if (e.isIntersecting) { mountLazyArt(e.target); bookIO.unobserve(e.target); }
+        }
+      }, { rootMargin: "260px" });
+      grid.querySelectorAll(".art:not([data-done])").forEach((el) => bookIO.observe(el));
+    } else {
+      grid.querySelectorAll(".art:not([data-done])").forEach(mountLazyArt);
+    }
   }
 
   function openDetail(id) {
@@ -132,7 +157,7 @@
     if (b) b.onclick = () => { $("detailMask").hidden = true; showTab("shoot"); };
     const cv = $("detailCanvas");
     if (cv && stObj && window.YuceStack) {
-      const isFlat = ["bimu","yaping","gaoyandie","duobaoyu","banhuasheta","ankang"].includes(id);
+      const isFlat = ["bimu","yaping","gaoyandie","duobaoyu","banhuasheta","ankang","taipingyangdabimu","ouzhoubimu","daxiyangbimu","ouzhoudie","kongyao","chihong","baowenyao"].includes(id);
       let yaw = isFlat ? 26 : 22, pitch = isFlat ? 44 : 28, drag = false, lx = 0;
       const draw = () => window.YuceStack.drawFramed(cv, stObj, { yaw, pitch, silhouette: !on });
       draw();
@@ -374,6 +399,13 @@
   $("btnSave").onclick = saveCatch;
   $("btnAgain").onclick = () => { resetShoot(); window.scrollTo(0, 0); };
   $("btnToBook").onclick = () => { showTab("book"); resetShoot(); };
+  if ($("regionFilters")) $("regionFilters").addEventListener("click", (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    regionFilter = b.dataset.region;
+    document.querySelectorAll("#regionFilters button").forEach((x) => x.classList.toggle("on", x === b));
+    renderBook();
+  });
+  if ($("bookSearch")) $("bookSearch").addEventListener("input", (e) => { bookQuery = e.target.value; renderBook(); });
   $("filters").addEventListener("click", (e) => {
     const b = e.target.closest(".chip"); if (!b) return;
     filter = b.dataset.filter;

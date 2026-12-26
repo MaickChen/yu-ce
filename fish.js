@@ -572,7 +572,7 @@
     return '<svg class="fish-svg ' + cls + '" viewBox="0 0 ' + W + " " + H + '" shape-rendering="crispEdges" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="' + label + '">' + rects + "</svg>";
   }
 
-  const FLAT_IDS = { bimu: 1, yaping: 1, gaoyandie: 1, duobaoyu: 1, banhuasheta: 1, ankang: 1 };
+  const FLAT_IDS = { bimu: 1, yaping: 1, gaoyandie: 1, duobaoyu: 1, banhuasheta: 1, ankang: 1, taipingyangdabimu: 1, ouzhoubimu: 1, daxiyangbimu: 1, ouzhoudie: 1, kongyao: 1, chihong: 1, baowenyao: 1 };
   let offCanvas = null;
   function stackImg(sp, lit) {
     const Stack = window.YuceStack;
@@ -897,6 +897,10 @@
   add({ id: "haiman", name: "海鳗", water: "近海", len: [50, 110], jin: [1, 6], hint: "细长如蛇，口大有尖牙，背鳍连到尾部",
     form: "conger", colors: P.conger });
 
+  SPECIES.forEach((s) => { if (!s.region) s.region = "china"; });
+  if (typeof window !== "undefined" && Array.isArray(window.YUCE_SPECIES_EXTRA)) {
+    window.YUCE_SPECIES_EXTRA.forEach((s) => SPECIES.push(s));
+  }
   const BY = Object.fromEntries(SPECIES.map((s) => [s.id, s]));
   window.YUCE_SPECIES = SPECIES;
   window.yuceFishSVG = svg;

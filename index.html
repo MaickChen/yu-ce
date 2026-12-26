@@ -22,7 +22,7 @@
 
   <section class="progress" aria-live="polite">
     <div class="row">
-      <div class="big">已点亮 <b id="litCount">0</b> / <span id="totalCount">97</span></div>
+      <div class="big">已点亮 <b id="litCount">0</b> / <span id="totalCount">300</span></div>
       <div class="pct" id="pctText">0%</div>
     </div>
     <div class="bar"><i id="barFill" style="width:0%"></i></div>
@@ -77,6 +77,12 @@
 
     <!-- 图鉴 -->
     <section class="view" id="view-book" hidden>
+      <div class="filters region-filters" id="regionFilters">
+        <button class="chip on" data-region="all">全部 300</button>
+        <button class="chip" data-region="china">国内 200</button>
+        <button class="chip" data-region="global">全球 100</button>
+        <input class="book-search" id="bookSearch" type="search" placeholder="搜鱼名…">
+      </div>
       <div class="filters" id="filters">
         <button class="chip on" data-filter="all">全部</button>
         <button class="chip" data-filter="lit">已点亮</button>
@@ -84,6 +90,7 @@
         <button class="chip" data-filter="fresh">淡水</button>
         <button class="chip" data-filter="estuary">河口</button>
         <button class="chip" data-filter="sea">近海</button>
+        <button class="chip" data-filter="offshore">远海</button>
         <a class="chip chip-link" href="stack-preview.html">3D 切片预览 ↗</a>
       </div>
       <div class="grid" id="grid"></div>
@@ -117,7 +124,7 @@
     <p>鱼册不需要登录，也不收费。记录只保存在当前浏览器，清除浏览器数据后会丢失。</p>
     <p id="settingsStat"></p>
     <div class="actions">
-      <a class="btn ghost" href="stack-preview.html" style="text-decoration:none;text-align:center">97种堆叠预览</a>
+      <a class="btn ghost" href="stack-preview.html" style="text-decoration:none;text-align:center">300种堆叠预览</a>
       <button class="btn ghost" id="btnCloseSettings">关闭</button>
       <button class="btn danger" id="btnClear">清空本机记录</button>
     </div>
@@ -139,6 +146,7 @@
 
 <script src="sprite-stack.js"></script>
 <script src="stack-data.js"></script>
+<script src="species-extra.js"></script>
 <script src="fish.js"></script>
 <script src="app.js"></script>
 </body>

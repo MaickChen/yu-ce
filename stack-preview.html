@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>鱼册 · 97种像素堆叠预览</title>
+<title>鱼册 · 300种像素堆叠预览</title>
 <style>
   :root { --bg:#f4f0e6; --ink:#243036; --muted:#5d6a6e; --card:#fffdf8; --line:#d9d1c1; --accent:#2f5d62; --red:#b23a2e; }
   * { box-sizing: border-box; }
@@ -51,8 +51,8 @@
 <body>
 <header>
   <div>
-    <h1>鱼册 · 97种像素堆叠预览</h1>
-    <div class="sub">Sprite Stacking：全部 97 种中国鱼（淡水 51 · 河口 8 · 近海 38），每种 15–30 层水平像素切片自下而上叠加。拖动卡片可任意角度旋转，点击可调层数与查看逐层切片。</div>
+    <h1>鱼册 · 300种像素堆叠预览</h1>
+    <div class="sub">Sprite Stacking：国内 200 种 + 全球热门路亚/海钓鱼 100 种 = 共 300 种，每种 15–30 层水平像素切片自下而上叠加。拖动卡片可任意角度旋转，点击可调层数与查看逐层切片。</div>
   </div>
   <a class="back-link" href="./">← 返回鱼册主站</a>
 </header>
@@ -66,12 +66,18 @@
   <input id="searchBox" type="search" placeholder="搜索鱼名或 ID…">
 </div>
 
+<div class="filters" id="regionBar">
+  <button class="on" data-reg="all">全部区域 (300)</button>
+  <button data-reg="china">国内 (200)</button>
+  <button data-reg="global">全球 (100)</button>
+</div>
 <div class="filters" id="filters">
-  <button class="on" data-cat="全部">全部 (97)</button>
-  <button data-cat="淡水">淡水 (51)</button>
-  <button data-cat="河口">河口 (8)</button>
-  <button data-cat="近海">近海 (38)</button>
-  <span class="count-note" id="countNote">显示 97 / 97 种</span>
+  <button class="on" data-cat="全部">全部水域</button>
+  <button data-cat="淡水">淡水</button>
+  <button data-cat="河口">河口</button>
+  <button data-cat="近海">近海</button>
+  <button data-cat="远海">远海</button>
+  <span class="count-note" id="countNote">显示 300 / 300 种</span>
 </div>
 
 <div class="grid" id="grid"></div>
@@ -111,16 +117,19 @@
 (function () {
   const Stack = window.YuceStack;
   const stacks = window.YUCE_STACKS || [];
-  const FLAT_IDS = new Set(["bimu", "yaping", "gaoyandie", "duobaoyu", "banhuasheta", "ankang"]);
-  let autoSpin = true, globalSil = false, globalPitch = 30, cat = "全部", query = "";
+  const FLAT_IDS = new Set(["bimu", "yaping", "gaoyandie", "duobaoyu", "banhuasheta", "ankang", "taipingyangdabimu", "ouzhoubimu", "daxiyangbimu", "ouzhoudie", "kongyao", "chihong", "baowenyao"]);
+  let autoSpin = true, globalSil = false, globalPitch = 30, cat = "全部", reg = "all", query = "";
   const cards = [];
   const visibleSet = new Set();
 
   const io = new IntersectionObserver((entries) => {
     for (const e of entries) {
       const id = e.target.dataset.id;
-      if (e.isIntersecting) visibleSet.add(id);
-      else visibleSet.delete(id);
+      if (e.isIntersecting) {
+        visibleSet.add(id);
+        const c = cards.find((x) => x.st.id === id);
+        if (c && !c.drawn) { c.drawn = true; drawCard(c); }
+      } else visibleSet.delete(id);
     }
   }, { rootMargin: "120px" });
 
@@ -132,6 +141,7 @@
     io.disconnect();
     const q = query.trim().toLowerCase();
     const list = stacks.filter((st) => {
+      if (reg !== "all" && (st.region || "china") !== reg) return false;
       if (cat !== "全部" && st.category !== cat) return false;
       if (q && !st.name.toLowerCase().includes(q) && !st.id.toLowerCase().includes(q)) return false;
       return true;
@@ -147,7 +157,7 @@
       const h2 = document.createElement("h2"); h2.textContent = st.name; el.appendChild(h2);
       const meta = document.createElement("div");
       meta.className = "meta";
-      meta.textContent = st.category + " · " + st.layers + " 层 · 每层 " + st.width + "×" + st.height;
+      meta.textContent = (st.region === "global" ? "全球" : "国内") + " · " + st.category + " · " + st.layers + " 层 · " + st.width + "×" + st.height;
       el.appendChild(meta);
       const hint = document.createElement("div");
       hint.className = "hint";
@@ -177,7 +187,7 @@
       grid.appendChild(el);
       cards.push(state);
       io.observe(el);
-      drawCard(state);
+      if (i < 24) { state.drawn = true; drawCard(state); }
     });
   }
 
@@ -226,6 +236,12 @@
   };
   document.getElementById("searchBox").oninput = (e) => {
     query = e.target.value;
+    buildGrid();
+  };
+  document.getElementById("regionBar").onclick = (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    reg = b.dataset.reg;
+    document.querySelectorAll("#regionBar button").forEach((x) => x.classList.toggle("on", x === b));
     buildGrid();
   };
   document.getElementById("filters").onclick = (e) => {

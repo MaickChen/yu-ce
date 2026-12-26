@@ -227,3 +227,17 @@ img.fish-svg, .stack-art, .detail-canvas {
 .sheet .art img.fish-svg { width: 240px; height: 146px; display: block; margin: 0 auto; }
 .entry .thumb img.fish-svg { width: 80px; height: 48px; display: block; }
 .finder img.fish-svg.ph { width: 180px; height: 110px; opacity: .65; display: block; margin: 0 auto; }
+
+.region-filters { margin-bottom: 6px; align-items: center; }
+.book-search {
+  flex: 1;
+  min-width: 96px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--ink);
+  border-radius: 999px;
+  padding: 5px 11px;
+  font-size: 12px;
+  outline: none;
+}
+.book-search:focus { border-color: var(--red); }
