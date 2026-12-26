@@ -151,8 +151,9 @@
           }
         }
       }
-      bctx.putImageData(bImg, 0, 0);
-      layers[z] = bodyC;
+      let hasAny = false;
+      for (let i = 0; i < solidGrid.length; i++) { if (solidGrid[i]) { hasAny = true; break; } }
+      if (hasAny) { bctx.putImageData(bImg, 0, 0); layers[z] = bodyC; } else { layers[z] = null; }
     }
 
     const vertSpan = L * layerStep;
@@ -455,9 +456,16 @@
   }
 
   // ---------- 3. 60fps Sprite-Stacking 实时渲染（严格等比，无拉伸压扁） ----------
-  const CAM_PITCH = (22 * Math.PI) / 180;
+  const CAM_PITCH = (26 * Math.PI) / 180;
   const SIN_P = Math.sin(CAM_PITCH);
   const COS_P = Math.cos(CAM_PITCH);
+
+  // 复用微型离屏画布：在 1:1 未旋转体素空间先拼出平滑弯曲的整层切片，再做旋转堆叠与密铺亚层（消除 9× 旋转开销且彻底无带缝！）
+  const bendCanvas = document.createElement("canvas");
+  bendCanvas.width = 128;
+  bendCanvas.height = 112;
+  const bendCtx = bendCanvas.getContext("2d");
+  bendCtx.imageSmoothingEnabled = false;
 
   let lastHitBoxes = [];
   let selectedFishId = null;
@@ -480,7 +488,10 @@
     const pulseX = f.pulseScaleX || 1.0;
     const pulseY = f.pulseScaleY || 1.0;
     const stepY = layerStep * COS_P * pxScale * pulseY;
-    const subStamps = stepY > 2.25 ? 2 : 1;
+    // 严格按屏幕像素计算亚层密铺步数：确保相邻亚层在屏幕上重叠，薄鳍（1 体素厚）绝不透蓝底变百叶窗横线！
+    const minSlicePx = Math.max(0.55, SIN_P * pxScale * pulseY);
+    const maxSubStepPx = Math.max(0.58, Math.min(0.88, minSlicePx * 0.78));
+    const subStamps = Math.max(2, Math.min(6, Math.ceil(stepY / maxSubStepPx)));
 
     const cw = baked.cw;
     const ch = baked.ch;
@@ -488,7 +499,7 @@
     const halfH = ch * 0.5;
 
     const loc = f.locomotion;
-    const hasHorizWave = f.canBend && Math.abs(f.waveAmp) > 0.01;
+    const hasHorizWave = f.canBend && loc !== EngineMod.LOCOMOTION.RIGID_FIN_FISH && Math.abs(f.waveAmp) > 0.01;
     const hasVertWave = Math.abs(f.verticalWaveAmp || 0) > 0.02;
     const hasWingFlap = Math.abs(f.wingAmp || 0) > 0.05;
     const isGardenEel = loc === EngineMod.LOCOMOTION.GARDEN_EEL;
@@ -497,9 +508,9 @@
     // 10..12 条连续微带 + 1.55 体素重叠 + 相邻位移差 <= 0.62 体素：数学上绝不断尾、绝不碎块，且保持极速！
     let numStrips = 1;
     if (hasHorizWave) {
-      numStrips = Math.max(10, Math.min(12, Math.ceil(cw / 5.5)));
+      numStrips = Math.max(8, Math.min(10, Math.ceil(cw / 6.5)));
     } else if (hasVertWave) {
-      numStrips = Math.max(10, Math.min(12, Math.ceil(cw / 5.8)));
+      numStrips = Math.max(8, Math.min(10, Math.ceil(cw / 6.8)));
     }
     const stripW = cw / numStrips;
 
@@ -635,9 +646,35 @@
     ctx.rotate(f.yaw);
     ctx.scale(pxScale * pulseX, pxScale * pulseX);
 
+    const bendPadY = 10;
+    const bendH = ch + bendPadY * 2;
+    if (hasHorizWave && (bendCanvas.width < cw || bendCanvas.height < bendH)) {
+      bendCanvas.width = Math.max(bendCanvas.width, cw);
+      bendCanvas.height = Math.max(bendCanvas.height, bendH);
+      bendCtx.imageSmoothingEnabled = false;
+    }
+
     for (let z = 0; z < L; z++) {
       const layerCanvas = baked.layers[z];
+      if (!layerCanvas) continue;
       const baseLayerY = -(z - midLayer) * stepY;
+
+      // 水平行波鱼类：先在 1:1 离屏画布拼好整层弯曲切片，再按 subStamps 密铺旋转绘制（提速 ~8× 且零带缝）
+      if (hasHorizWave && numStrips > 1) {
+        bendCtx.clearRect(0, 0, cw, bendH);
+        for (let k = 0; k < numStrips; k++) {
+          const sx = k * stripW;
+          const sw = Math.min(cw - sx, stripW + 1.6);
+          bendCtx.drawImage(layerCanvas, sx, 0, sw, ch, sx, bendPadY + stripOffsetsY[k], sw, ch);
+        }
+        for (let stIdx = subStamps - 1; stIdx >= 0; stIdx--) {
+          const yLayer = baseLayerY + (stIdx / subStamps) * stepY;
+          const lx = yLayer * stepLocalX - halfW;
+          const ly = yLayer * stepLocalY - halfH - bendPadY;
+          ctx.drawImage(bendCanvas, 0, 0, cw, bendH, lx, ly, cw, bendH);
+        }
+        continue;
+      }
 
       for (let stIdx = subStamps - 1; stIdx >= 0; stIdx--) {
         const yLayer = baseLayerY + (stIdx / subStamps) * stepY;
@@ -658,14 +695,8 @@
             const vOff = stripOffsetsVert[k];
             ctx.drawImage(layerCanvas, sx, 0, sw, ch, lx + sx + vOff * stepLocalX, ly + vOff * stepLocalY, sw, ch);
           }
-        } else if (numStrips === 1) {
-          ctx.drawImage(layerCanvas, lx, ly);
         } else {
-          for (let k = 0; k < numStrips; k++) {
-            const sx = k * stripW;
-            const sw = Math.min(cw - sx, stripW + 1.55);
-            ctx.drawImage(layerCanvas, sx, 0, sw, ch, lx + sx, ly + stripOffsetsY[k], sw, ch);
-          }
+          ctx.drawImage(layerCanvas, lx, ly);
         }
       }
     }
