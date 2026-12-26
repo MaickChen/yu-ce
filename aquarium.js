@@ -117,11 +117,7 @@
       const bImg = bctx.createImageData(cw, chH);
       const bd = bImg.data;
 
-      let hasPec = false;
-      const pecPixels = [];
-      const inPecZ = z >= Math.floor(L * 0.14) && z <= Math.ceil(L * 0.52);
-
-      // 填充体素，并识别胸鳍区域像素（仅分离现有体素，绝不重画）
+      // 保留 100% 原始体素在完整切片内（绝不硬拆胸鳍导致漂浮碎像素）
       const solidGrid = new Uint8Array(extX * extY);
       for (let y = 0; y < extY; y++) {
         const row = sl[minY + y];
@@ -130,16 +126,6 @@
           const rgb = cChar !== "." ? pal[cChar] : null;
           if (!rgb) continue;
           solidGrid[y * extX + x] = 1;
-
-          // 判断是否属于胸鳍外缘区域（头在右侧 x=extX-1，胸鳍位于 x ∈ 0.52..0.75、外侧 |y-midY| > 0.30*extY）
-          const xNorm = x / Math.max(1, extX - 1);
-          const yOffNorm = Math.abs(y - midY) / Math.max(1, extY * 0.5);
-          if (inPecZ && extY >= 10 && xNorm >= 0.52 && xNorm <= 0.76 && yOffNorm >= 0.62) {
-            hasPec = true;
-            pecPixels.push([x + pad, y + pad, rgb]);
-            continue;
-          }
-
           const o = ((y + pad) * cw + (x + pad)) * 4;
           bd[o] = Math.min(255, Math.round(rgb[0] * shade));
           bd[o + 1] = Math.min(255, Math.round(rgb[1] * shade));
@@ -148,7 +134,6 @@
         }
       }
 
-      // 对外露边缘加极细微的深色体素描边（增强水体中轮廓锐度）
       for (let y = 0; y < extY; y++) {
         for (let x = 0; x < extX; x++) {
           if (!solidGrid[y * extX + x]) continue;
@@ -167,27 +152,7 @@
         }
       }
       bctx.putImageData(bImg, 0, 0);
-
-      let pecC = null;
-      if (hasPec) {
-        pecC = document.createElement("canvas");
-        pecC.width = cw;
-        pecC.height = chH;
-        const pctx = pecC.getContext("2d");
-        const pImg = pctx.createImageData(cw, chH);
-        const pd = pImg.data;
-        for (let i = 0; i < pecPixels.length; i++) {
-          const [px, py, rgb] = pecPixels[i];
-          const o = (py * cw + px) * 4;
-          pd[o] = Math.min(255, Math.round(rgb[0] * shade));
-          pd[o + 1] = Math.min(255, Math.round(rgb[1] * shade));
-          pd[o + 2] = Math.min(255, Math.round(rgb[2] * shade));
-          pd[o + 3] = 255;
-        }
-        pctx.putImageData(pImg, 0, 0);
-      }
-
-      layers[z] = { body: bodyC, pec: pecC };
+      layers[z] = bodyC;
     }
 
     const vertSpan = L * layerStep;
@@ -497,11 +462,14 @@
   let lastHitBoxes = [];
   let selectedFishId = null;
 
+  function clampNum(v, lo, hi) {
+    return v < lo ? lo : v > hi ? hi : v;
+  }
+
   function drawStackedFish(f, isSelected) {
     const baked = bakeSpecies(f.speciesId);
     if (!baked) return null;
 
-    // 景深缩放：远小近大，严格等比！
     const zNorm = f.z / Math.max(1, engine.depth);
     const depthScale = 0.84 + zNorm * 0.28;
     const basePxScale = (94 * f.sizeScale) / baked.maxSpan;
@@ -512,72 +480,92 @@
     const pulseX = f.pulseScaleX || 1.0;
     const pulseY = f.pulseScaleY || 1.0;
     const stepY = layerStep * COS_P * pxScale * pulseY;
-    const subStamps = Math.max(1, Math.min(3, Math.ceil(stepY / 1.15)));
+    const subStamps = stepY > 2.25 ? 2 : 1;
 
     const cw = baked.cw;
     const ch = baked.ch;
     const halfW = cw * 0.5;
     const halfH = ch * 0.5;
 
-    const hasHorizWave = f.canBend && Math.abs(f.waveAmp) > 0.005;
-    const hasVertWave = Math.abs(f.verticalWaveAmp || 0) > 0.01;
+    const loc = f.locomotion;
+    const hasHorizWave = f.canBend && Math.abs(f.waveAmp) > 0.01;
+    const hasVertWave = Math.abs(f.verticalWaveAmp || 0) > 0.02;
     const hasWingFlap = Math.abs(f.wingAmp || 0) > 0.05;
-    const isGardenEel = f.locomotion === EngineMod.LOCOMOTION.GARDEN_EEL;
-    const isSessile = f.locomotion === EngineMod.LOCOMOTION.SESSILE_SWAY;
+    const isGardenEel = loc === EngineMod.LOCOMOTION.GARDEN_EEL;
+    const isSessile = loc === EngineMod.LOCOMOTION.SESSILE_SWAY;
 
-    // 纵带数量：蛇形生物 8 条、常规行波/鲸豚上下打尾 6 条、刚体（蟹/螺/贝/龟/海马/水母）1 条绝不扭腰！
-    const numStrips = hasHorizWave
-      ? (f.locomotion === EngineMod.LOCOMOTION.EEL_ANGUILIFORM ? 8 : 6)
-      : (hasVertWave ? 6 : 1);
+    // 10..12 条连续微带 + 1.55 体素重叠 + 相邻位移差 <= 0.62 体素：数学上绝不断尾、绝不碎块，且保持极速！
+    let numStrips = 1;
+    if (hasHorizWave) {
+      numStrips = Math.max(10, Math.min(12, Math.ceil(cw / 5.5)));
+    } else if (hasVertWave) {
+      numStrips = Math.max(10, Math.min(12, Math.ceil(cw / 5.8)));
+    }
     const stripW = cw / numStrips;
 
-    const stripOffsetsY = new Float32Array(numStrips);     // 水平行波（体素单位，沿局部 Y）
-    const stripOffsetsVert = new Float32Array(numStrips);  // 鲸豚/海兽/比目鱼上下打尾（屏幕像素单位）
+    const stripOffsetsY = new Float32Array(numStrips);
+    const stripOffsetsVert = new Float32Array(numStrips);
+    const headCut = f.waveHeadCut != null ? f.waveHeadCut : 0.18;
 
-    const waveK = f.waveK || 4.2;
-    const headCut = f.waveHeadCut != null ? f.waveHeadCut : 0.16;
-    const waveAmpVox = f.waveAmp * (baked.extX * 0.088);
-    const turnBendVox = f.turnBend * (baked.extX * 0.135);
-    const vertAmpPx = (f.verticalWaveAmp || 0) * (baked.extX * 0.085) * pxScale;
+    if (hasHorizWave) {
+      const isEel = loc === EngineMod.LOCOMOTION.EEL_ANGUILIFORM;
+      const isFast = loc === EngineMod.LOCOMOTION.FISH_FAST_CRUISE;
+      const isRigidFin = loc === EngineMod.LOCOMOTION.RIGID_FIN_FISH;
+      const maxWaveVox = isEel ? 4.8 : isFast ? 3.0 : isRigidFin ? 1.1 : 3.8;
+      const maxTurnVox = isEel ? 4.2 : isFast ? 3.2 : isRigidFin ? 1.2 : 3.8;
+      const waveAmpVox = clampNum(f.waveAmp * (isEel ? 3.2 : 2.9), -maxWaveVox, maxWaveVox);
+      const turnBendVox = clampNum(f.turnBend * 3.1, -maxTurnVox, maxTurnVox);
+      const waveK = isEel ? 5.2 : 3.6;
+      const expPow = isEel ? 1.3 : 2.0;
 
-    for (let k = 0; k < numStrips; k++) {
-      const s = 1 - (k + 0.5) / numStrips; // 0 = 头, 1 = 尾
-      const sBody = Math.max(0, (s - headCut) / Math.max(0.1, 1 - headCut));
-      if (hasHorizWave) {
-        stripOffsetsY[k] =
-          waveAmpVox * Math.pow(sBody, 1.55) * Math.sin(f.wavePhase - waveK * sBody) +
-          turnBendVox * Math.pow(sBody, 1.45);
-      }
-      if (hasVertWave) {
-        stripOffsetsVert[k] =
-          vertAmpPx * Math.pow(sBody, 1.55) * Math.sin(f.verticalWavePhase - 3.8 * sBody);
+      for (let k = numStrips - 1; k >= 0; k--) {
+        const s = 1 - (k + 0.5) / numStrips;
+        const sBody = Math.max(0, (s - headCut) / Math.max(0.1, 1 - headCut));
+        let off =
+          waveAmpVox * Math.pow(sBody, expPow) * Math.sin(f.wavePhase - waveK * sBody) +
+          turnBendVox * sBody * sBody;
+        if (k < numStrips - 1) {
+          const prev = stripOffsetsY[k + 1];
+          off = clampNum(off, prev - 0.62, prev + 0.62);
+        }
+        stripOffsetsY[k] = off;
       }
     }
 
-    // 胸鳍/鳍肢划水微偏移（体素单位）
-    const pecDx = Math.sin(f.pectoralPhase) * f.pectoralAmp * 1.6;
-    const pecDy = Math.cos(f.pectoralPhase) * f.pectoralAmp * 2.0;
+    if (hasVertWave && !hasHorizWave) {
+      const maxVertVox = clampNum((f.verticalWaveAmp || 0) * 2.6, 0, 3.3);
+      const vertVox = new Float32Array(numStrips);
+      for (let k = numStrips - 1; k >= 0; k--) {
+        const s = 1 - (k + 0.5) / numStrips;
+        const sBody = Math.max(0, (s - 0.16) / 0.84);
+        let v = maxVertVox * sBody * sBody * Math.sin(f.verticalWavePhase - 3.3 * sBody);
+        if (k < numStrips - 1) {
+          const prev = vertVox[k + 1];
+          v = clampNum(v, prev - 0.58, prev + 0.58);
+        }
+        vertVox[k] = v;
+        stripOffsetsVert[k] = v * pxScale;
+      }
+    }
 
-    // 俯仰角屏幕倾角
     const screenTilt = -f.pitch * Math.cos(f.yaw);
-
-    // 估算投影包围盒（用于高亮圈、沙床贴合、命中拾取）
     const projW = (Math.abs(Math.cos(f.yaw)) * baked.extX + Math.abs(Math.sin(f.yaw)) * baked.extY) * pxScale * pulseX;
     const projH = (baked.vertSpan * COS_P + (Math.abs(Math.sin(f.yaw)) * baked.extX + Math.abs(Math.cos(f.yaw)) * baked.extY) * SIN_P) * pxScale * pulseY;
 
-    // 计算绘制中心点：底栖锁定生物让底部稳稳贴合沙床表面；花园鳗按 buriedRatio 埋入沙中
-    let drawY = f.y - (f.crawlBob || 0);
+    const hoverBob = (!f.isBottomLocked && f.state === EngineMod.STATES.HOVER && !isGardenEel && !isSessile)
+      ? Math.sin(f.pectoralPhase * 0.6) * 1.6
+      : 0;
+
+    let drawY = f.y - (f.crawlBob || 0) + hoverBob;
     const sandY = sandYAt(f.x);
     if (f.isBottomLocked && !isGardenEel) {
       drawY = sandY - projH * 0.36 - (f.crawlBob || 0);
     } else if (isGardenEel) {
-      // 花园鳗切片本身是水平建模（头在+X、尾在-X），竖直旋转 -90° 后头朝上探出沙面、尾朝下埋进沙床
       const uprightH = baked.extX * pxScale;
       drawY = sandY - uprightH * (0.46 - (f.buriedRatio || 0.42) * 0.65);
     }
 
     ctx.save();
-    // 花园鳗下半截自然裁切埋进沙床里
     if (isGardenEel) {
       ctx.beginPath();
       ctx.rect(0, 0, viewW, sandY + 4);
@@ -586,7 +574,6 @@
 
     ctx.translate(f.x, drawY);
 
-    // 选中高亮柔和光圈
     if (isSelected) {
       ctx.save();
       ctx.strokeStyle = "rgba(180, 248, 255, 0.9)";
@@ -599,7 +586,6 @@
       ctx.restore();
     }
 
-    // 固着生物 / 花园鳗以底部为支点随水流柔和摇曳
     if (isGardenEel) {
       const uprightH = baked.extX * pxScale;
       ctx.translate(0, uprightH * 0.42);
@@ -619,85 +605,68 @@
     }
 
     const midLayer = (L - 1) * 0.5;
-    const wingStrips = 5;
+    const cosYaw = Math.cos(f.yaw);
+    const sinYaw = Math.sin(f.yaw);
+    const invScreenY = 1 / (pxScale * pulseX * SIN_P);
+    const stepLocalX = invScreenY * sinYaw;
+    const stepLocalY = invScreenY * cosYaw;
+
+    const wingStrips = hasWingFlap ? Math.max(10, Math.min(14, Math.ceil(ch / 3.8))) : 1;
     const wingStripH = ch / wingStrips;
+    const wingOffsetsPx = hasWingFlap ? new Float32Array(wingStrips) : null;
+    if (hasWingFlap) {
+      const wingVox = new Float32Array(wingStrips);
+      const midW = Math.floor(wingStrips / 2);
+      for (let wy = 0; wy < wingStrips; wy++) {
+        const wingNorm = Math.abs((wy + 0.5) / wingStrips - 0.5) * 2;
+        wingVox[wy] = Math.sin(f.wingPhase - wingNorm * 1.4) * Math.min(3.2, f.wingAmp * 2.8) * Math.pow(wingNorm, 1.4);
+      }
+      for (let wy = midW + 1; wy < wingStrips; wy++) {
+        wingVox[wy] = clampNum(wingVox[wy], wingVox[wy - 1] - 0.55, wingVox[wy - 1] + 0.55);
+      }
+      for (let wy = midW - 1; wy >= 0; wy--) {
+        wingVox[wy] = clampNum(wingVox[wy], wingVox[wy + 1] - 0.55, wingVox[wy + 1] + 0.55);
+      }
+      for (let wy = 0; wy < wingStrips; wy++) wingOffsetsPx[wy] = wingVox[wy] * pxScale;
+    }
+
+    // 每条鱼仅做 1 次矩阵变换，用精确逆投影映射层高 yLayer，消除逐层 save/restore 开销
+    ctx.scale(1, SIN_P);
+    ctx.rotate(f.yaw);
+    ctx.scale(pxScale * pulseX, pxScale * pulseX);
 
     for (let z = 0; z < L; z++) {
-      const layerObj = baked.layers[z];
+      const layerCanvas = baked.layers[z];
       const baseLayerY = -(z - midLayer) * stepY;
 
       for (let stIdx = subStamps - 1; stIdx >= 0; stIdx--) {
         const yLayer = baseLayerY + (stIdx / subStamps) * stepY;
+        const lx = yLayer * stepLocalX - halfW;
+        const ly = yLayer * stepLocalY - halfH;
 
         if (hasWingFlap) {
-          // 鳐/魟双翼上下扇动：沿局部 Y 分 5 条翼带，外翼缘上下波浪扇动
           for (let wy = 0; wy < wingStrips; wy++) {
-            const wingNorm = Math.abs((wy + 0.5) / wingStrips - 0.5) * 2; // 0 中轴 → 1 翼尖
-            const flapPx = Math.sin(f.wingPhase - wingNorm * 1.4) * f.wingAmp * Math.pow(wingNorm, 1.35) * baked.extY * 0.18 * pxScale;
             const sy = wy * wingStripH;
-            const sh = wy === wingStrips - 1 ? ch - sy : wingStripH + 0.35;
-            ctx.save();
-            ctx.translate(0, yLayer + flapPx);
-            ctx.scale(1, SIN_P);
-            ctx.rotate(f.yaw);
-            ctx.scale(pxScale * pulseX, pxScale * pulseX);
-            ctx.drawImage(layerObj.body, 0, sy, cw, sh, -halfW, sy - halfH, cw, sh);
-            ctx.restore();
+            const sh = Math.min(ch - sy, wingStripH + 1.5);
+            const wyOff = wingOffsetsPx[wy];
+            ctx.drawImage(layerCanvas, 0, sy, cw, sh, lx + wyOff * stepLocalX, ly + sy + wyOff * stepLocalY, cw, sh);
           }
-          continue;
-        }
-
-        if (hasVertWave && !hasHorizWave) {
-          // 鲸豚/海兽/比目鱼：水平尾叶上下打尾（按纵带施加屏幕垂直位移）
+        } else if (hasVertWave && !hasHorizWave) {
           for (let k = 0; k < numStrips; k++) {
             const sx = k * stripW;
-            const sw = k === numStrips - 1 ? cw - sx : stripW + 0.35;
-            ctx.save();
-            ctx.translate(0, yLayer + stripOffsetsVert[k]);
-            ctx.scale(1, SIN_P);
-            ctx.rotate(f.yaw);
-            ctx.scale(pxScale * pulseX, pxScale * pulseX);
-            ctx.drawImage(layerObj.body, sx, 0, sw, ch, sx - halfW, -halfH, sw, ch);
-            ctx.restore();
+            const sw = Math.min(cw - sx, stripW + 1.55);
+            const vOff = stripOffsetsVert[k];
+            ctx.drawImage(layerCanvas, sx, 0, sw, ch, lx + sx + vOff * stepLocalX, ly + vOff * stepLocalY, sw, ch);
           }
-          if (stIdx === 0 && layerObj.pec) {
-            ctx.save();
-            ctx.translate(0, yLayer);
-            ctx.scale(1, SIN_P);
-            ctx.rotate(f.yaw);
-            ctx.scale(pxScale * pulseX, pxScale * pulseX);
-            ctx.drawImage(layerObj.pec, -halfW + pecDx, -halfH + pecDy);
-            ctx.restore();
-          }
-          continue;
-        }
-
-        ctx.save();
-        ctx.translate(0, yLayer);
-        ctx.scale(1, SIN_P);
-        ctx.rotate(f.yaw);
-        ctx.scale(pxScale * pulseX, pxScale * pulseX);
-
-        if (numStrips === 1) {
-          // 刚体生物（龟/蟹/螺/贝/海马/水母/固着生物）：整片原样绘制，绝不扭曲！
-          ctx.drawImage(layerObj.body, -halfW, -halfH);
+        } else if (numStrips === 1) {
+          ctx.drawImage(layerCanvas, lx, ly);
         } else {
-          // 鱼类 / 鳗类：头→尾行波左右摆尾 + 转向弯身
           for (let k = 0; k < numStrips; k++) {
             const sx = k * stripW;
-            const sw = k === numStrips - 1 ? cw - sx : stripW + 0.35;
-            ctx.drawImage(
-              layerObj.body,
-              sx, 0, sw, ch,
-              sx - halfW, -halfH + stripOffsetsY[k], sw, ch
-            );
+            const sw = Math.min(cw - sx, stripW + 1.55);
+            ctx.drawImage(layerCanvas, sx, 0, sw, ch, lx + sx, ly + stripOffsetsY[k], sw, ch);
           }
         }
-
-        if (stIdx === 0 && layerObj.pec) {
-          ctx.drawImage(layerObj.pec, -halfW + pecDx, -halfH + pecDy);
-        }
-        ctx.restore();
       }
     }
 
