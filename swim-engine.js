@@ -1,4 +1,4 @@
-// 鱼册 · 独立游动引擎（零 DOM / 零 Canvas 依赖，面向 ESP32 赛博鱼缸移植）
+// 鱼册 · 多运动模态真实水生生物游动引擎（零 DOM / 零 Canvas 依赖，面向 ESP32 赛博鱼缸移植）
 // 支持浏览器全局 window.YuceSwimEngine 与 Node CommonJS module.exports
 (function (root, factory) {
   if (typeof module === "object" && module.exports) {
@@ -10,11 +10,11 @@
   "use strict";
 
   const STATES = Object.freeze({
-    CRUISE: "CRUISE", // 巡游：中速平滑前进，叠加低频 Perlin 噪声微调航向
-    BURST: "BURST",   // 冲刺：短时爆发加速，高频大幅摆尾，后自然切入滑行
-    GLIDE: "GLIDE",   // 滑行：惯性减速，摆尾收敛
-    HOVER: "HOVER",   // 悬停：低速原地微漂，尾鳍轻摆，胸鳍高频小幅划水
-    TURN: "TURN",     // 转向：避墙/避让/换向，限角速度平滑转弯并输出转向弯曲度
+    CRUISE: "CRUISE", // 巡游 / 慢爬 / 脉冲推进
+    BURST: "BURST",   // 冲刺 / 虾倒退弹射 / 扇贝喷跳
+    GLIDE: "GLIDE",   // 滑行
+    HOVER: "HOVER",   // 悬停 / 伏底静息 / 固着摇曳
+    TURN: "TURN",     // 平滑转向
   });
 
   const STATE_LABELS = Object.freeze({
@@ -31,6 +31,51 @@
     bottom: "底层",
   });
 
+  // 基于真实生物学事实的 19 种水生运动模态
+  const LOCOMOTION = Object.freeze({
+    SESSILE_SWAY: "SESSILE_SWAY",           // 固着随流摇曳（海葵/管虫/海鞘/鹅颈藤壶）
+    GARDEN_EEL: "GARDEN_EEL",               // 半埋沙摇摆（花园鳗）
+    BIVALVE_REST: "BIVALVE_REST",           // 伏沙静息/扇贝偶发喷跳（蚌/蛤/蚬/蛏/蚝/扇贝/海饼干）
+    BENTHIC_CRAWL: "BENTHIC_CRAWL",         // 贴底慢爬（螺/鲍/海胆/海星/海参/叶羊/沙蚕）
+    CRAB_SIDEWAYS: "CRAB_SIDEWAYS",         // 贴底横行（所有螃蟹）
+    SHRIMP_CRAWL_DART: "SHRIMP_CRAWL_DART", // 底爬+倒退弹射（虾/龙虾/虾蛄/具足虫）
+    CEPHALOPOD_JET: "CEPHALOPOD_JET",       // 喷水推进/章鱼底爬（乌贼/鱿鱼/章鱼/鹦鹉螺）
+    JELLYFISH_PULSE: "JELLYFISH_PULSE",     // 伞盖脉动漂浮（水母/海蜇/海天使）
+    CETACEAN_FLUKE: "CETACEAN_FLUKE",       // 水平尾叶上下打尾（鲸/海豚/江豚/海牛/儒艮）
+    OTTER_SURFACE: "OTTER_SURFACE",         // 水面仰浮（海獭）
+    PINNIPED_SWIM: "PINNIPED_SWIM",         // 海兽划水潜游（海豹/海狮/海象/海狗）
+    RIGID_PADDLE: "RIGID_PADDLE",           // 刚壳/四肢划水（海龟/淡水龟鳖/蛙蟾）
+    FLATFISH_UNDULATE: "FLATFISH_UNDULATE", // 伏底静卧+贴底起伏滑行（比目鱼/鲽/鲆/鳎/多宝鱼）
+    RAY_FLAP: "RAY_FLAP",                   // 双翼上下扇动滑翔（孔鳐/赤魟/豹纹鳐等）
+    SEAHORSE_UPRIGHT: "SEAHORSE_UPRIGHT",   // 直立背鳍微振慢漂（海马/海龙）
+    EEL_ANGUILIFORM: "EEL_ANGUILIFORM",     // 全身蛇形蜿蜒（鳗/鳝/带鱼/皇带鱼/海蛇/泥鳅/蝾螈）
+    RIGID_FIN_FISH: "RIGID_FIN_FISH",       // 刚体划鳍鱼（翻车鱼/箱鲀/河豚/刺豚/狮子鱼/炮弹鱼/鮟鱇）
+    FISH_FAST_CRUISE: "FISH_FAST_CRUISE",   // 高速巡游鱼（金枪鱼/旗鱼/剑鱼/鲨鱼/鲯鳅/鲭鲅）
+    FISH_CARANGIFORM: "FISH_CARANGIFORM",   // 常规行波摆尾鱼（鲫/鲤/鲈/小丑鱼/神仙鱼/吊鱼等）
+  });
+
+  const LOCOMOTION_LABELS = Object.freeze({
+    SESSILE_SWAY: "固着随流摇曳",
+    GARDEN_EEL: "半埋沙摇摆",
+    BIVALVE_REST: "伏沙静息",
+    BENTHIC_CRAWL: "贴底慢爬",
+    CRAB_SIDEWAYS: "贴底横行",
+    SHRIMP_CRAWL_DART: "底爬 · 倒退弹射",
+    CEPHALOPOD_JET: "喷水推进",
+    JELLYFISH_PULSE: "伞盖脉动漂浮",
+    CETACEAN_FLUKE: "水平尾叶上下打尾",
+    OTTER_SURFACE: "水面仰浮",
+    PINNIPED_SWIM: "海兽划水潜游",
+    RIGID_PADDLE: "刚壳四肢划水",
+    FLATFISH_UNDULATE: "伏底静卧 · 贴底滑行",
+    RAY_FLAP: "双翼上下扇动",
+    SEAHORSE_UPRIGHT: "直立背鳍微振",
+    EEL_ANGUILIFORM: "全身蛇形蜿蜒",
+    RIGID_FIN_FISH: "刚体划鳍慢游",
+    FISH_FAST_CRUISE: "高速尾柄推进",
+    FISH_CARANGIFORM: "行波摆尾游动",
+  });
+
   function clamp(v, lo, hi) {
     return v < lo ? lo : v > hi ? hi : v;
   }
@@ -45,7 +90,12 @@
     return a;
   }
 
-  // ---------- 轻量确定性 PRNG（Mulberry32，易移植到 C uint32_t） ----------
+  // 与渲染层共享的沙床表面高度函数（确保所有固着/底栖物种精准贴沙，绝不飘空）
+  function sandSurfaceY(x, tankHeight) {
+    return tankHeight * 0.895 + Math.sin(x * 0.0045) * 14 + Math.cos(x * 0.011 + 1.2) * 7;
+  }
+
+  // ---------- 轻量确定性 PRNG（Mulberry32） ----------
   function createRng(seed) {
     let s = (seed >>> 0) || 0x12345678;
     return function next() {
@@ -56,7 +106,7 @@
     };
   }
 
-  // ---------- 轻量经典 2D 梯度 Perlin Noise（零外部依赖，易移植到 C） ----------
+  // ---------- 轻量经典 2D 梯度 Perlin Noise ----------
   function createPerlin(seed) {
     const rng = createRng(seed || 1337);
     const p = new Uint8Array(512);
@@ -64,16 +114,11 @@
     for (let i = 0; i < 256; i++) base[i] = i;
     for (let i = 255; i > 0; i--) {
       const j = Math.floor(rng() * (i + 1));
-      const tmp = base[i];
-      base[i] = base[j];
-      base[j] = tmp;
+      const tmp = base[i]; base[i] = base[j]; base[j] = tmp;
     }
     for (let i = 0; i < 512; i++) p[i] = base[i & 255];
 
-    function fade(t) {
-      return t * t * t * (t * (t * 6 - 15) + 10);
-    }
-
+    function fade(t) { return t * t * t * (t * (t * 6 - 15) + 10); }
     function grad(hash, x, y) {
       const h = hash & 7;
       const u = h < 4 ? x : y;
@@ -98,151 +143,316 @@
     };
   }
 
-  // ---------- 物种习性与真实体型参数推导（覆盖全部 500 种） ----------
-  const BOTTOM_RE = /比目|鲽|鲆|鳎|鳐|魟|泥鳅|黄颡|鲶|鲇|鳗|鳝|石斑|虾虎|弹涂|海参|海星|海胆|鲍|螺|蚌|蚬|蟹|虾|螯|具足虫|管虫|水滴鱼|海葵|砗磲|海兔|叶羊|海蜘蛛|鲎|鮟鱇|琵琶鱼|狗母|牛尾|舌鳎|电鳐|沙鳗|花园鳗|青蛙|蟾|蝾螈|甲鱼|鳖|龟/;
-  const MID_OVERRIDE_RE = /蝠鲼|魔鬼鱼|海龟|玳瑁|棱皮龟|绿海龟|红海龟|丽龟|鹦鹉螺|海马|海龙/;
-  const TOP_RE = /飞鱼|鱵|针鱼|水母|海月|僧帽|海獭|海豚|虎鲸|白鲸|蓝鲸|座头鲸|抹香鲸|独角鲸|白鱀豚|江豚|儒艮|海牛|海狮|海豹|海象|白条|餐条|马口|翘嘴|鳡|雀鳝|银龙|红龙|射水鱼|小丑鱼|蓝吊|粉蓝吊|黄吊|蝴蝶鱼|关刀|青魔|丝鳍|秋刀|沙丁|鳀|凤尾|银鱼/;
-  const SLOW_RE = /蟹|螺|蚌|蚬|鲍|海星|海参|海胆|海葵|砗磲|海兔|叶羊|海马|海龙|箱鲀|刺豚|翻车鱼|水滴鱼|水母|海月|僧帽|鹦鹉螺|具足虫|管虫/;
-  const FAST_RE = /金枪|旗鱼|剑鱼|马林|鲣|鲭|鲅|鲯鳅|鲨|海豚|虎鲸|翘嘴|鳡|军鱼|鲑|鳟|飞鱼|带鱼|海狼|梭鱼/;
-
+  // ---------- 真实体长分段对数缩放 ----------
   function computeSizeScale(avgLenCm) {
-    // 分段对数映射：让 2cm 小鱼到 2600cm 巨鲸在浴缸中呈现清晰真实的大小层次，同时不霸屏也不糊成噪点
     const cm = Math.max(1.5, avgLenCm || 25);
     let scale;
     if (cm <= 15) {
-      // 1.5..15cm -> 0.66..0.96
       scale = 0.66 + (Math.log(cm / 1.5) / Math.log(15 / 1.5)) * 0.30;
     } else if (cm <= 60) {
-      // 15..60cm -> 0.96..1.34
       scale = 0.96 + (Math.log(cm / 15) / Math.log(60 / 15)) * 0.38;
     } else if (cm <= 250) {
-      // 60..250cm -> 1.34..1.74
       scale = 1.34 + (Math.log(cm / 60) / Math.log(250 / 60)) * 0.40;
     } else {
-      // 250..3000cm -> 1.74..2.08
       scale = 1.74 + clamp(Math.log(cm / 250) / Math.log(3000 / 250), 0, 1) * 0.34;
     }
     return +scale.toFixed(3);
   }
 
+  // ---------- 精确运动模态分类器（500/500 生物学事实覆盖） ----------
+  const SESSILE_IDS = new Set(["lvhaikui", "haiqiao", "juxingguanchong", "gouzhualuo"]);
+  const SCALLOP_IDS = new Set(["xiayishanbei", "zhikongshanbei", "haiwanshanbei", "riyuebei"]);
+  const OCTOPUS_IDS = new Set(["zhenshao", "duanshao", "changshao", "lanhuanzhangyu"]);
+  const SOFT_CRAWLER_IDS = new Set(["fangcishen", "meihuashen", "yeyang", "shacan", "haichang"]);
+
+  function classifyLocomotion(sp) {
+    const id = sp.id || "";
+    const name = sp.name || "";
+    const group = sp.group || "鱼类";
+
+    // 1. 固着生物
+    if (SESSILE_IDS.has(id) || /海葵|管虫|海鞘|藤壶/.test(name)) {
+      return LOCOMOTION.SESSILE_SWAY;
+    }
+    // 2. 花园鳗
+    if (id === "huayuanman" || /花园鳗/.test(name)) {
+      return LOCOMOTION.GARDEN_EEL;
+    }
+    // 3. 海獭
+    if (id === "haita" || /海獭/.test(name)) {
+      return LOCOMOTION.OTTER_SURFACE;
+    }
+    // 4. 水母 / 海蜇 / 海天使
+    if (/水母|海蜇|海天使/.test(name)) {
+      return LOCOMOTION.JELLYFISH_PULSE;
+    }
+    // 5. 鲸 / 海豚 / 江豚 / 海牛 / 儒艮
+    if (/鲸|海豚|江豚|海牛|儒艮/.test(name)) {
+      return LOCOMOTION.CETACEAN_FLUKE;
+    }
+    // 6. 鳍足类海兽（海豹/海狮/海象/海狗）
+    if (/海豹|海狮|海象|海狗/.test(name)) {
+      return LOCOMOTION.PINNIPED_SWIM;
+    }
+    // 7. 贝螺优先判定（避免「虾夷扇贝」误落入虾类）
+    if (id === "haibinggan" || /海饼干|沙钱/.test(name)) {
+      return LOCOMOTION.BIVALVE_REST;
+    }
+    if (group === "贝螺") {
+      // 螺与鲍鱼贴底慢爬；双壳贝/蛤/蚌/蚬/蛏/蚝/扇贝/贻贝伏沙静息
+      if (/螺|鲍/.test(name)) return LOCOMOTION.BENTHIC_CRAWL;
+      return LOCOMOTION.BIVALVE_REST;
+    }
+    // 8. 螃蟹（横行）
+    if (/蟹/.test(name)) {
+      return LOCOMOTION.CRAB_SIDEWAYS;
+    }
+    // 9. 虾 / 龙虾 / 虾蛄 / 大王具足虫（排除虾虎鱼）
+    if (group === "虾蟹" || (!/虾虎/.test(name) && /虾|龙虾|螯虾|具足虫/.test(name))) {
+      return LOCOMOTION.SHRIMP_CRAWL_DART;
+    }
+    // 10. 头足类（乌贼/鱿鱼/章鱼/鹦鹉螺）
+    if (group === "头足" || /乌贼|鱿|章鱼|蛸|鹦鹉螺/.test(name)) {
+      return LOCOMOTION.CEPHALOPOD_JET;
+    }
+    if (/海胆|海星|海盘车|海燕|海参|叶羊|沙蚕|刺螠/.test(name)) {
+      return LOCOMOTION.BENTHIC_CRAWL;
+    }
+    // 11. 龟鳖两栖与海龟（限定分组，避免「白甲鱼」「玳瑁石斑」等鱼类误判）
+    if ((group === "龟鳖两栖" || group === "海兽海龟") && /海龟|玳瑁|棱皮龟|草龟|红耳龟|中华鳖|牛蛙|侧褶蛙|蟾蜍/.test(name)) {
+      return LOCOMOTION.RIGID_PADDLE;
+    }
+    // 12. 海马 / 海龙（直立微振）
+    if (/海马|海龙/.test(name)) {
+      return LOCOMOTION.SEAHORSE_UPRIGHT;
+    }
+    // 13. 鳐 / 魟 / 蝠鲼（双翼扇动）
+    if (/鳐|魟|蝠鲼|魔鬼鱼/.test(name)) {
+      return LOCOMOTION.RAY_FLAP;
+    }
+    // 14. 比目鱼 / 鲽 / 鲆 / 鳎 / 多宝鱼（伏底静卧+贴底起伏）
+    if (/比目|鲽|鲆|鳎|多宝鱼/.test(name)) {
+      return LOCOMOTION.FLATFISH_UNDULATE;
+    }
+    // 15. 全身蛇形蜿蜒（鳗/鳝/泥鳅/副鳅/带鱼/皇带鱼/海蛇/海鬣蜥/蝾螈/水蛭/宽咽鱼）
+    if (/鳗|鳝|泥鳅|副鳅|带鱼|海蛇|海鬣蜥|蝾螈|水蛭|宽咽鱼/.test(name) && !/雀鳝/.test(name)) {
+      return LOCOMOTION.EEL_ANGUILIFORM;
+    }
+    // 16. 刚体划鳍鱼（翻车鱼/箱鲀/河豚/刺豚/马面鲀/炮弹鱼/狮子鱼/鮟鱇/足球鱼/水滴鱼）
+    if (/翻车鱼|箱鲀|河豚|刺豚|马面鲀|鳞鲀|炮弹|狮子鱼|鮟鱇|足球鱼|水滴鱼/.test(name)) {
+      return LOCOMOTION.RIGID_FIN_FISH;
+    }
+    // 17. 高速巡游鱼（金枪鱼/旗鱼/剑鱼/鲨鱼/鲣鱼/鲯鳅/鲭/鲅）
+    if (/金枪|旗鱼|剑鱼|马林|鲨|鲣鱼|鲯鳅|鲭|鲅/.test(name)) {
+      return LOCOMOTION.FISH_FAST_CRUISE;
+    }
+    // 18. 其余常规行波鱼
+    return LOCOMOTION.FISH_CARANGIFORM;
+  }
+
+  const TOP_FISH_RE = /飞鱼|鱵|针鱼|白条|餐条|马口|翘嘴|鳡|雀鳝|银龙|红龙|小丑鱼|蓝吊|粉蓝吊|黄吊|蝴蝶鱼|关刀|青魔|三点白|秋刀|沙丁|鳀|凤尾|银鱼|人字蝶|月眉蝶|石美人/;
+  const BOTTOM_FISH_RE = /石斑|虾虎|弹涂|狗母|牛尾|黄颡|鲶|鲇|鮟鱇|水滴鱼|足球鱼|麒麟鱼|泥鳅|黄鳝|副鳅/;
+
   function deriveSpeciesProfile(species, stack) {
     const sp = species || {};
     const st = stack || {};
-    const name = sp.name || st.name || sp.id || "未知鱼";
+    const id = sp.id || st.id || "unknown";
+    const name = sp.name || st.name || id;
     const group = sp.group || st.group || "鱼类";
-    const hint = sp.hint || "";
-    const text = name + " " + hint;
     const lenArr = Array.isArray(sp.len) && sp.len.length >= 2 ? sp.len : [18, 32];
     const avgLenCm = (Number(lenArr[0]) + Number(lenArr[1])) * 0.5 || 25;
     const sizeScale = computeSizeScale(avgLenCm);
     const layerStep = typeof st.layerStep === "number" && st.layerStep > 0 ? st.layerStep : 1.0;
 
-    // 1. 习性水层判定
+    const locomotion = classifyLocomotion(sp);
+    const isScallop = SCALLOP_IDS.has(id);
+    const isBenthicOctopus = OCTOPUS_IDS.has(id);
+    const isSoftCrawler = SOFT_CRAWLER_IDS.has(id);
+
+    let locomotionLabel = LOCOMOTION_LABELS[locomotion] || "行波摆尾游动";
+    if (locomotion === LOCOMOTION.BIVALVE_REST && isScallop) locomotionLabel = "伏沙静息 · 偶发喷跳";
+    if (locomotion === LOCOMOTION.CEPHALOPOD_JET && isBenthicOctopus) locomotionLabel = "贴底爬行 · 喷水滑游";
+
+    // 按真实运动模态设定水层、速度、摆动与物理参数
     let waterLayer = "mid";
-    if (
-      (group === "虾蟹" || group === "贝螺" || group === "龟鳖两栖" || layerStep <= 0.62 || BOTTOM_RE.test(text)) &&
-      !MID_OVERRIDE_RE.test(text)
-    ) {
-      waterLayer = "bottom";
-    } else if (TOP_RE.test(text)) {
-      waterLayer = "top";
-    } else if (group === "珊瑚礁" && avgLenCm <= 18) {
-      waterLayer = "top";
-    }
-
-    let minYFrac, maxYFrac;
-    if (waterLayer === "top") {
-      minYFrac = 0.13;
-      maxYFrac = 0.38;
-    } else if (waterLayer === "bottom") {
-      minYFrac = 0.70;
-      maxYFrac = 0.89;
-    } else {
-      minYFrac = 0.28;
-      maxYFrac = 0.72;
-    }
-
-    // 2. 游速与摆动特性
-    let baseSpeed = 62;
-    let burstMult = 2.15;
-    let turnRate = 1.65;
-    let waveAmp = 1.0;
+    let minYFrac = 0.28, maxYFrac = 0.72;
+    let baseSpeed = 60;
+    let burstMult = 2.1;
+    let turnRate = 1.6;
+    let waveAmp = 1.0;       // 左右水平行波幅度（非鱼类/刚体/鲸豚/水母必须为 0！）
     let waveFreq = 5.4;
+    let waveK = 4.2;         // 行波空间波数（蛇形鱼更高）
+    let waveHeadCut = 0.16;  // 头部刚性区间比例
+    let verticalWaveAmp = 0; // 上下背腹波动幅度（鲸豚/海兽/比目鱼）
+    let wingAmp = 0;         // 双翼上下扇动幅度（鳐魟）
     let pectoralFreq = 4.2;
-    let schoolAffinity = 0.68;
-    let canBend = true;
+    let schoolAffinity = 0.65;
+    let isBottomLocked = false; // 严格锁定沙面
 
-    if (group === "贝螺" || /蟹|海星|海胆|海参|砗磲/.test(name)) {
-      baseSpeed = 28;
-      burstMult = 1.55;
-      turnRate = 1.35;
-      waveAmp = 0.18;
-      waveFreq = 2.6;
-      pectoralFreq = 3.0;
-      schoolAffinity = 0.25;
-      canBend = false;
-    } else if (SLOW_RE.test(name)) {
-      baseSpeed = 40;
-      burstMult = 1.75;
-      turnRate = 1.45;
-      waveAmp = 0.55;
-      waveFreq = 3.8;
-      pectoralFreq = 5.6;
-      schoolAffinity = 0.45;
-    } else if (FAST_RE.test(name)) {
-      baseSpeed = 92;
-      burstMult = 2.45;
-      turnRate = 1.85;
-      waveAmp = 1.15;
-      waveFreq = 6.8;
-      pectoralFreq = 4.0;
-      schoolAffinity = 0.72;
-    } else if (group === "珊瑚礁") {
-      baseSpeed = 54;
-      burstMult = 2.1;
-      turnRate = 2.1;
-      waveAmp = 0.95;
-      waveFreq = 6.0;
-      pectoralFreq = 5.8;
-      schoolAffinity = 0.88;
-    } else if (group === "深海奇观") {
-      baseSpeed = 48;
-      burstMult = 1.9;
-      turnRate = 1.35;
-      waveAmp = 0.9;
-      waveFreq = 4.2;
-      pectoralFreq = 4.0;
-      schoolAffinity = 0.35;
-    } else if (group === "海兽海龟") {
-      baseSpeed = 74;
-      burstMult = 2.05;
-      turnRate = 1.25;
-      waveAmp = 0.78;
-      waveFreq = 3.6;
-      pectoralFreq = 2.8;
-      schoolAffinity = 0.62;
-    } else if (group === "头足") {
-      baseSpeed = 56;
-      burstMult = 2.35;
-      turnRate = 1.9;
-      waveAmp = 0.75;
-      waveFreq = 4.8;
-      pectoralFreq = 4.5;
-      schoolAffinity = 0.55;
+    switch (locomotion) {
+      case LOCOMOTION.SESSILE_SWAY:
+        waterLayer = "bottom"; minYFrac = 0.88; maxYFrac = 0.91;
+        baseSpeed = 0; burstMult = 1; turnRate = 0;
+        waveAmp = 0; waveFreq = 0; pectoralFreq = 0; schoolAffinity = 0;
+        isBottomLocked = true;
+        break;
+
+      case LOCOMOTION.GARDEN_EEL:
+        waterLayer = "bottom"; minYFrac = 0.88; maxYFrac = 0.91;
+        baseSpeed = 0; burstMult = 1; turnRate = 0;
+        waveAmp = 0; waveFreq = 0; pectoralFreq = 0; schoolAffinity = 0;
+        isBottomLocked = true;
+        break;
+
+      case LOCOMOTION.BIVALVE_REST:
+        waterLayer = "bottom"; minYFrac = 0.88; maxYFrac = 0.91;
+        baseSpeed = 0; burstMult = 1; turnRate = 0.6;
+        waveAmp = 0; waveFreq = 0; pectoralFreq = 0; schoolAffinity = 0;
+        isBottomLocked = !isScallop;
+        break;
+
+      case LOCOMOTION.BENTHIC_CRAWL:
+        waterLayer = "bottom"; minYFrac = 0.88; maxYFrac = 0.91;
+        baseSpeed = isSoftCrawler ? 9 : 6.5;
+        burstMult = 1.25; turnRate = 0.7;
+        waveAmp = 0; waveFreq = 1.8; pectoralFreq = 0; schoolAffinity = 0.1;
+        isBottomLocked = true;
+        break;
+
+      case LOCOMOTION.CRAB_SIDEWAYS:
+        waterLayer = "bottom"; minYFrac = 0.88; maxYFrac = 0.91;
+        baseSpeed = 22; burstMult = 1.45; turnRate = 0.9;
+        waveAmp = 0; waveFreq = 0; pectoralFreq = 0; schoolAffinity = 0.1;
+        isBottomLocked = true;
+        break;
+
+      case LOCOMOTION.SHRIMP_CRAWL_DART:
+        waterLayer = "bottom"; minYFrac = 0.79; maxYFrac = 0.895;
+        baseSpeed = 26; burstMult = 4.2; turnRate = 1.5;
+        waveAmp = 0.06; waveFreq = 3.2; pectoralFreq = 5.5; schoolAffinity = 0.35;
+        break;
+
+      case LOCOMOTION.CEPHALOPOD_JET:
+        waterLayer = isBenthicOctopus ? "bottom" : "mid";
+        minYFrac = isBenthicOctopus ? 0.74 : 0.25;
+        maxYFrac = isBenthicOctopus ? 0.895 : 0.74;
+        baseSpeed = isBenthicOctopus ? 24 : 52;
+        burstMult = 2.4; turnRate = 1.6;
+        waveAmp = 0.05; waveFreq = 3.0; pectoralFreq = 4.8; schoolAffinity = 0.45;
+        break;
+
+      case LOCOMOTION.JELLYFISH_PULSE:
+        waterLayer = "top"; minYFrac = 0.14; maxYFrac = 0.56;
+        baseSpeed = 18; burstMult = 1.6; turnRate = 0.65;
+        waveAmp = 0; waveFreq = 2.2; pectoralFreq = 0; schoolAffinity = 0.3;
+        break;
+
+      case LOCOMOTION.CETACEAN_FLUKE:
+        waterLayer = "top"; minYFrac = 0.15; maxYFrac = 0.52;
+        baseSpeed = 74; burstMult = 1.85; turnRate = 1.05;
+        waveAmp = 0; verticalWaveAmp = 1.05; waveFreq = 3.2;
+        pectoralFreq = 2.2; schoolAffinity = 0.65;
+        break;
+
+      case LOCOMOTION.OTTER_SURFACE:
+        waterLayer = "top"; minYFrac = 0.095; maxYFrac = 0.17;
+        baseSpeed = 22; burstMult = 1.6; turnRate = 1.1;
+        waveAmp = 0; verticalWaveAmp = 0.18; waveFreq = 2.4;
+        pectoralFreq = 3.6; schoolAffinity = 0.4;
+        break;
+
+      case LOCOMOTION.PINNIPED_SWIM:
+        waterLayer = "top"; minYFrac = 0.16; maxYFrac = 0.58;
+        baseSpeed = 68; burstMult = 1.95; turnRate = 1.35;
+        waveAmp = 0; verticalWaveAmp = 0.68; waveFreq = 3.6;
+        pectoralFreq = 3.8; schoolAffinity = 0.55;
+        break;
+
+      case LOCOMOTION.RIGID_PADDLE: {
+        const isSeaTurtle = /海龟|玳瑁|棱皮龟/.test(name);
+        waterLayer = isSeaTurtle ? "mid" : "bottom";
+        minYFrac = isSeaTurtle ? 0.18 : 0.62;
+        maxYFrac = isSeaTurtle ? 0.65 : 0.89;
+        baseSpeed = isSeaTurtle ? 44 : 28;
+        burstMult = 1.7; turnRate = 1.05;
+        waveAmp = 0; verticalWaveAmp = 0; waveFreq = 2.6;
+        pectoralFreq = isSeaTurtle ? 2.4 : 4.2; schoolAffinity = 0.3;
+        break;
+      }
+
+      case LOCOMOTION.FLATFISH_UNDULATE:
+        waterLayer = "bottom"; minYFrac = 0.78; maxYFrac = 0.895;
+        baseSpeed = 34; burstMult = 1.8; turnRate = 1.3;
+        waveAmp = 0; verticalWaveAmp = 0.65; waveFreq = 4.2;
+        pectoralFreq = 0; schoolAffinity = 0.2;
+        break;
+
+      case LOCOMOTION.RAY_FLAP:
+        waterLayer = "bottom"; minYFrac = 0.52; maxYFrac = 0.85;
+        baseSpeed = 48; burstMult = 1.7; turnRate = 1.15;
+        waveAmp = 0; verticalWaveAmp = 0.2; wingAmp = 1.0; waveFreq = 2.8;
+        pectoralFreq = 0; schoolAffinity = 0.35;
+        break;
+
+      case LOCOMOTION.SEAHORSE_UPRIGHT:
+        waterLayer = "mid"; minYFrac = 0.28; maxYFrac = 0.70;
+        baseSpeed = 16; burstMult = 1.35; turnRate = 0.85;
+        waveAmp = 0; verticalWaveAmp = 0; waveFreq = 2.0;
+        pectoralFreq = 9.5; schoolAffinity = 0.3;
+        break;
+
+      case LOCOMOTION.EEL_ANGUILIFORM:
+        waterLayer = /带鱼|海蛇/.test(name) ? "mid" : "bottom";
+        minYFrac = waterLayer === "mid" ? 0.24 : 0.66;
+        maxYFrac = waterLayer === "mid" ? 0.70 : 0.89;
+        baseSpeed = 48; burstMult = 2.1; turnRate = 1.75;
+        waveAmp = 1.45; waveFreq = 5.8; waveK = 7.6; waveHeadCut = 0.06;
+        pectoralFreq = 2.5; schoolAffinity = 0.25;
+        break;
+
+      case LOCOMOTION.RIGID_FIN_FISH:
+        waterLayer = /鮟鱇|水滴鱼|足球鱼/.test(name) ? "bottom" : "mid";
+        minYFrac = waterLayer === "bottom" ? 0.65 : 0.24;
+        maxYFrac = waterLayer === "bottom" ? 0.86 : 0.68;
+        baseSpeed = 34; burstMult = 1.65; turnRate = 1.35;
+        waveAmp = 0.14; waveFreq = 4.5; waveK = 3.6; waveHeadCut = 0.55;
+        pectoralFreq = 6.2; schoolAffinity = 0.35;
+        break;
+
+      case LOCOMOTION.FISH_FAST_CRUISE:
+        waterLayer = "mid"; minYFrac = 0.18; maxYFrac = 0.62;
+        baseSpeed = 94; burstMult = 2.35; turnRate = 1.55;
+        waveAmp = 0.92; waveFreq = 7.2; waveK = 3.8; waveHeadCut = 0.34;
+        pectoralFreq = 3.2; schoolAffinity = 0.7;
+        break;
+
+      default: // FISH_CARANGIFORM
+        if (TOP_FISH_RE.test(name) || (group === "珊瑚礁" && avgLenCm <= 18)) {
+          waterLayer = "top"; minYFrac = 0.14; maxYFrac = 0.40;
+        } else if (BOTTOM_FISH_RE.test(name)) {
+          waterLayer = "bottom"; minYFrac = 0.66; maxYFrac = 0.86;
+        } else {
+          waterLayer = "mid"; minYFrac = 0.28; maxYFrac = 0.72;
+        }
+        baseSpeed = group === "珊瑚礁" ? 54 : 62;
+        burstMult = 2.15;
+        turnRate = group === "珊瑚礁" ? 2.0 : 1.65;
+        waveAmp = 1.0; waveFreq = 5.6; waveK = 4.2; waveHeadCut = 0.16;
+        pectoralFreq = group === "珊瑚礁" ? 5.8 : 4.4;
+        schoolAffinity = group === "珊瑚礁" ? 0.85 : 0.68;
+        break;
     }
 
-    // 体型越大的物种，摆尾频率略低、转弯更沉稳
     const sizeFactor = clamp(1.12 - (sizeScale - 0.8) * 0.22, 0.72, 1.18);
-    waveFreq = +(waveFreq * sizeFactor).toFixed(2);
-    turnRate = +(turnRate * clamp(1.1 - (sizeScale - 0.9) * 0.25, 0.65, 1.2)).toFixed(2);
+    if (waveFreq > 0) waveFreq = +(waveFreq * sizeFactor).toFixed(2);
+    if (turnRate > 0) turnRate = +(turnRate * clamp(1.1 - (sizeScale - 0.9) * 0.25, 0.65, 1.2)).toFixed(2);
 
-    // 体长与防穿模包围半径（像素单位，基于基准 92px 常规体长）
     const bodyLenPx = +(86 * sizeScale).toFixed(1);
     const bodyHeightPx = +(bodyLenPx * clamp(((st.layers || 22) * layerStep) / Math.max(24, st.width || 60), 0.24, 1.15)).toFixed(1);
-    const avoidRadius = +(Math.max(bodyLenPx * 0.48, bodyHeightPx * 0.52, 28)).toFixed(1);
+    const avoidRadius = +(Math.max(bodyLenPx * 0.46, bodyHeightPx * 0.5, 26)).toFixed(1);
 
     return {
-      speciesId: sp.id || st.id || name,
+      speciesId: id,
       name,
       group,
       water: sp.water || st.category || "淡水",
@@ -253,21 +463,31 @@
       waterLayer,
       minYFrac,
       maxYFrac,
+      locomotion,
+      locomotionLabel,
+      isBottomLocked,
+      isScallop,
+      isBenthicOctopus,
+      isSoftCrawler,
       baseSpeed: +baseSpeed.toFixed(1),
       burstMult: +burstMult.toFixed(2),
       turnRate,
       waveAmp: +waveAmp.toFixed(2),
       waveFreq,
+      waveK,
+      waveHeadCut,
+      verticalWaveAmp: +verticalWaveAmp.toFixed(2),
+      wingAmp: +wingAmp.toFixed(2),
       pectoralFreq: +pectoralFreq.toFixed(2),
       schoolAffinity: +schoolAffinity.toFixed(2),
-      canBend,
+      canBend: waveAmp > 0.01,
       bodyLenPx,
       bodyHeightPx,
       avoidRadius,
     };
   }
 
-  // ---------- 主游动引擎类 ----------
+  // ---------- 主引擎类 ----------
   class SwimEngine {
     constructor(opts) {
       const cfg = opts || {};
@@ -298,7 +518,11 @@
       for (let i = 0; i < this.fish.length; i++) {
         const f = this.fish[i];
         f.x = clamp(f.x * sx, 60, this.width - 60);
-        f.y = clamp(f.y * sy, this.height * 0.11, this.height * 0.90);
+        if (f.profile.isBottomLocked) {
+          f.y = sandSurfaceY(f.x, this.height) - 4;
+        } else {
+          f.y = clamp(f.y * sy, this.height * 0.09, sandSurfaceY(f.x, this.height) - 6);
+        }
       }
     }
 
@@ -306,9 +530,7 @@
       this.speedScale = clamp(Number(scale) || 1.0, 0.2, 3.0);
     }
 
-    clear() {
-      this.fish.length = 0;
-    }
+    clear() { this.fish.length = 0; }
 
     removeFish(id) {
       const idx = this.fish.findIndex((f) => f.id === id);
@@ -317,43 +539,53 @@
 
     addFish(species, stack, overrides) {
       const profile = Object.assign(deriveSpeciesProfile(species, stack), overrides || {});
-      const marginX = Math.min(this.width * 0.22, Math.max(80, profile.avoidRadius * 1.8));
+      const marginX = Math.min(this.width * 0.20, Math.max(76, profile.avoidRadius * 1.6));
       const minY = this.height * profile.minYFrac;
       const maxY = this.height * profile.maxYFrac;
 
-      // 寻找与其他鱼不重叠的出生点（最多尝试 24 次）
       let x = lerp(marginX, this.width - marginX, this.rng());
-      let y = lerp(minY, maxY, this.rng());
-      let z = lerp(this.depth * 0.15, this.depth * 0.85, this.rng());
+      let y = profile.isBottomLocked ? sandSurfaceY(x, this.height) - 4 : lerp(minY, maxY, this.rng());
+      let z = lerp(this.depth * 0.16, this.depth * 0.84, this.rng());
+
       for (let attempt = 0; attempt < 24; attempt++) {
         const cx = lerp(marginX, this.width - marginX, this.rng());
-        const cy = lerp(minY, maxY, this.rng());
-        const cz = lerp(this.depth * 0.15, this.depth * 0.85, this.rng());
+        const cy = profile.isBottomLocked ? sandSurfaceY(cx, this.height) - 4 : lerp(minY, maxY, this.rng());
+        const cz = lerp(this.depth * 0.16, this.depth * 0.84, this.rng());
         let ok = true;
         for (let i = 0; i < this.fish.length; i++) {
           const o = this.fish[i];
-          const minD = (profile.avoidRadius + o.profile.avoidRadius) * 1.25;
-          if (Math.hypot(cx - o.x, cy - o.y, (cz - o.z) * 0.85) < minD) {
-            ok = false;
-            break;
-          }
+          const minD = (profile.avoidRadius + o.profile.avoidRadius) * 1.2;
+          if (Math.hypot(cx - o.x, cy - o.y, (cz - o.z) * 0.85) < minD) { ok = false; break; }
         }
         x = cx; y = cy; z = cz;
         if (ok) break;
       }
 
-      // 初始水平朝向偏左或偏右，避免一开始就直撞前/后玻璃
       const facingRight = this.rng() < 0.5;
-      const yaw = wrapAngle((facingRight ? 0 : Math.PI) + (this.rng() - 0.5) * 0.55);
-      const initSpeed = profile.baseSpeed * (0.85 + this.rng() * 0.3);
+      let yaw = wrapAngle((facingRight ? 0 : Math.PI) + (this.rng() - 0.5) * 0.5);
+      // 螃蟹面朝观众偏前（yaw ≈ +π/2），左右横行时移动方向垂直于 yaw
+      if (profile.locomotion === LOCOMOTION.CRAB_SIDEWAYS) {
+        yaw = Math.PI * 0.5 + (this.rng() - 0.5) * 0.25;
+      } else if (profile.locomotion === LOCOMOTION.SESSILE_SWAY || profile.locomotion === LOCOMOTION.GARDEN_EEL) {
+        yaw = (this.rng() - 0.5) * 0.5;
+      }
+
+      const initState =
+        profile.locomotion === LOCOMOTION.SESSILE_SWAY ||
+        profile.locomotion === LOCOMOTION.GARDEN_EEL ||
+        profile.locomotion === LOCOMOTION.BIVALVE_REST
+          ? STATES.HOVER
+          : STATES.CRUISE;
+
+      const initSpeed = initState === STATES.HOVER ? 0 : profile.baseSpeed * (0.85 + this.rng() * 0.25);
 
       const agent = {
         id: this.nextId++,
         speciesId: profile.speciesId,
         name: profile.name,
         profile,
-        state: STATES.CRUISE,
-        stateTimer: 1.8 + this.rng() * 4.2,
+        state: initState,
+        stateTimer: 1.8 + this.rng() * 4.0,
         x,
         y,
         z,
@@ -369,60 +601,100 @@
         wavePhase: this.rng() * Math.PI * 2,
         waveAmp: profile.waveAmp,
         turnBend: 0,
+        verticalWavePhase: this.rng() * Math.PI * 2,
+        verticalWaveAmp: profile.verticalWaveAmp,
+        wingPhase: this.rng() * Math.PI * 2,
+        wingAmp: profile.wingAmp,
+        pulsePhase: this.rng() * Math.PI * 2,
+        pulseScaleX: 1.0,
+        pulseScaleY: 1.0,
+        swayAngle: 0,
+        crawlBob: 0,
+        buriedRatio: profile.locomotion === LOCOMOTION.GARDEN_EEL ? 0.42 : 0,
+        sideSign: this.rng() < 0.5 ? 1 : -1, // 螃蟹横行方向（±90°）
         pectoralPhase: this.rng() * Math.PI * 2,
         pectoralAmp: 0.45,
         noiseSeed: this.rng() * 1000,
         targetY: y,
+        hopTimer: 0,
       };
       this.fish.push(agent);
       return agent;
     }
 
     /**
-     * 随机抽取 count 条不同鱼种入缸，自动均衡覆盖上/中/下三层与不同体型
+     * 随机抽缸：均衡覆盖底层（含蟹/螺/虾/贝/比目鱼）、中层与上层不同运动模态生物
      */
     populateRandom(speciesList, stacksById, count) {
       this.clear();
       const n = clamp(Math.round(count || 12), 1, Math.min(40, speciesList.length));
-      const buckets = { top: [], mid: [], bottom: [] };
+      const buckets = { benthic: [], top: [], mid: [], special: [] };
+      const benthicModes = new Set([
+        LOCOMOTION.CRAB_SIDEWAYS,
+        LOCOMOTION.BENTHIC_CRAWL,
+        LOCOMOTION.SHRIMP_CRAWL_DART,
+        LOCOMOTION.BIVALVE_REST,
+        LOCOMOTION.FLATFISH_UNDULATE,
+        LOCOMOTION.SESSILE_SWAY,
+        LOCOMOTION.GARDEN_EEL,
+      ]);
+      const specialModes = new Set([
+        LOCOMOTION.JELLYFISH_PULSE,
+        LOCOMOTION.CETACEAN_FLUKE,
+        LOCOMOTION.RIGID_PADDLE,
+        LOCOMOTION.SEAHORSE_UPRIGHT,
+        LOCOMOTION.RAY_FLAP,
+        LOCOMOTION.CEPHALOPOD_JET,
+        LOCOMOTION.EEL_ANGUILIFORM,
+        LOCOMOTION.RIGID_FIN_FISH,
+      ]);
+
       for (let i = 0; i < speciesList.length; i++) {
         const sp = speciesList[i];
         const st = stacksById ? stacksById[sp.id] : null;
         if (!st) continue;
         const p = deriveSpeciesProfile(sp, st);
-        buckets[p.waterLayer].push({ sp, st, p });
+        if (benthicModes.has(p.locomotion)) buckets.benthic.push({ sp, st });
+        else if (specialModes.has(p.locomotion)) buckets.special.push({ sp, st });
+        else if (p.waterLayer === "top") buckets.top.push({ sp, st });
+        else buckets.mid.push({ sp, st });
       }
+
       const shuffle = (arr) => {
         for (let i = arr.length - 1; i > 0; i--) {
           const j = Math.floor(this.rng() * (i + 1));
           const tmp = arr[i]; arr[i] = arr[j]; arr[j] = tmp;
         }
       };
+      shuffle(buckets.benthic);
+      shuffle(buckets.special);
       shuffle(buckets.top);
       shuffle(buckets.mid);
-      shuffle(buckets.bottom);
 
-      const nTop = Math.max(1, Math.round(n * 0.25));
-      const nBot = Math.max(1, Math.round(n * 0.25));
-      const nMid = Math.max(1, n - nTop - nBot);
+      const nBen = Math.max(2, Math.round(n * 0.25));
+      const nSpe = Math.max(2, Math.round(n * 0.25));
+      const nTop = Math.max(1, Math.round(n * 0.18));
+      const nMid = Math.max(1, n - nBen - nSpe - nTop);
 
       const picked = [];
+      const used = new Set();
       const take = (arr, k) => {
-        for (let i = 0; i < k && i < arr.length; i++) picked.push(arr[i]);
+        let taken = 0;
+        for (let i = 0; i < arr.length && taken < k; i++) {
+          if (used.has(arr[i].sp.id)) continue;
+          used.add(arr[i].sp.id);
+          picked.push(arr[i]);
+          taken++;
+        }
       };
+      take(buckets.benthic, nBen);
+      take(buckets.special, nSpe);
       take(buckets.top, nTop);
       take(buckets.mid, nMid);
-      take(buckets.bottom, nBot);
 
-      // 不足时从剩余池补齐
       if (picked.length < n) {
-        const used = new Set(picked.map((x) => x.sp.id));
-        const rest = [];
-        for (const key of ["mid", "top", "bottom"]) {
-          for (const item of buckets[key]) if (!used.has(item.sp.id)) rest.push(item);
-        }
-        shuffle(rest);
-        for (let i = 0; i < rest.length && picked.length < n; i++) picked.push(rest[i]);
+        const rest = buckets.mid.concat(buckets.top, buckets.special, buckets.benthic);
+        take(rest, n - picked.length);
       }
 
       for (let i = 0; i < picked.length; i++) {
@@ -433,50 +705,114 @@
 
     _transitionState(f) {
       const r = this.rng();
+      const loc = f.profile.locomotion;
       const prev = f.state;
+
+      // 固着 / 花园鳗：常驻 HOVER
+      if (loc === LOCOMOTION.SESSILE_SWAY || loc === LOCOMOTION.GARDEN_EEL) {
+        f.state = STATES.HOVER;
+        f.stateTimer = 4.0 + this.rng() * 4.0;
+        return;
+      }
+
+      // 双壳贝类：长期伏沙静息；扇贝极偶尔喷跳一次
+      if (loc === LOCOMOTION.BIVALVE_REST) {
+        if (f.profile.isScallop && prev === STATES.HOVER && r < 0.22) {
+          f.state = STATES.BURST;
+          f.stateTimer = 0.55;
+          f.hopTimer = 0.55;
+          f.yaw = wrapAngle((this.rng() < 0.5 ? 0 : Math.PI) + (this.rng() - 0.5) * 0.5);
+        } else {
+          f.state = STATES.HOVER;
+          f.stateTimer = 5.0 + this.rng() * 7.0;
+        }
+        return;
+      }
+
+      // 贴底慢爬 / 螃蟹横行：走走停停
+      if (loc === LOCOMOTION.BENTHIC_CRAWL || loc === LOCOMOTION.CRAB_SIDEWAYS) {
+        if (prev === STATES.CRUISE) {
+          f.state = STATES.HOVER;
+          f.stateTimer = 1.6 + this.rng() * 3.0;
+        } else {
+          f.state = STATES.CRUISE;
+          f.stateTimer = 2.4 + this.rng() * 4.2;
+          if (loc === LOCOMOTION.CRAB_SIDEWAYS && r < 0.45) f.sideSign *= -1;
+        }
+        return;
+      }
+
+      // 虾：底爬为主，偶发倒退弹射（BURST）→ 滑行落底
+      if (loc === LOCOMOTION.SHRIMP_CRAWL_DART) {
+        if (prev === STATES.BURST) {
+          f.state = STATES.GLIDE;
+          f.stateTimer = 0.9 + this.rng() * 0.8;
+        } else if (prev === STATES.CRUISE && r < 0.24) {
+          f.state = STATES.BURST;
+          f.stateTimer = 0.45 + this.rng() * 0.25;
+        } else if (r < 0.45) {
+          f.state = STATES.HOVER;
+          f.stateTimer = 1.4 + this.rng() * 2.2;
+        } else {
+          f.state = STATES.CRUISE;
+          f.stateTimer = 2.5 + this.rng() * 3.8;
+        }
+        return;
+      }
+
+      // 比目鱼：大部分时间伏底静卧，偶尔贴底起伏滑行
+      if (loc === LOCOMOTION.FLATFISH_UNDULATE) {
+        if (prev === STATES.HOVER) {
+          f.state = STATES.CRUISE;
+          f.stateTimer = 2.4 + this.rng() * 3.2;
+        } else {
+          f.state = STATES.HOVER;
+          f.stateTimer = 3.2 + this.rng() * 5.0;
+        }
+        return;
+      }
+
+      // 高速巡游鱼（金枪鱼/旗鱼/鲨鱼）：不停悬停
+      if (loc === LOCOMOTION.FISH_FAST_CRUISE) {
+        if (prev === STATES.BURST) {
+          f.state = STATES.GLIDE; f.stateTimer = 1.2 + this.rng() * 1.4;
+        } else if (r < 0.28) {
+          f.state = STATES.BURST; f.stateTimer = 0.8 + this.rng() * 0.8;
+        } else {
+          f.state = STATES.CRUISE; f.stateTimer = 3.0 + this.rng() * 4.5;
+        }
+        f.targetY = lerp(this.height * f.profile.minYFrac, this.height * f.profile.maxYFrac, this.rng());
+        return;
+      }
+
+      // 常规五态状态机
       if (prev === STATES.BURST) {
-        // 冲刺后必然自然进入滑行
         f.state = STATES.GLIDE;
         f.stateTimer = 1.1 + this.rng() * 1.5;
       } else if (prev === STATES.GLIDE) {
-        if (r < 0.28) {
-          f.state = STATES.HOVER;
-          f.stateTimer = 1.5 + this.rng() * 2.2;
-        } else {
-          f.state = STATES.CRUISE;
-          f.stateTimer = 2.6 + this.rng() * 4.2;
-        }
+        if (r < 0.28) { f.state = STATES.HOVER; f.stateTimer = 1.5 + this.rng() * 2.2; }
+        else { f.state = STATES.CRUISE; f.stateTimer = 2.6 + this.rng() * 4.2; }
       } else if (prev === STATES.HOVER) {
-        if (r < 0.24) {
-          f.state = STATES.BURST;
-          f.stateTimer = 0.65 + this.rng() * 0.65;
-        } else {
-          f.state = STATES.CRUISE;
-          f.stateTimer = 2.4 + this.rng() * 3.8;
-        }
+        if (r < 0.22) { f.state = STATES.BURST; f.stateTimer = 0.65 + this.rng() * 0.65; }
+        else { f.state = STATES.CRUISE; f.stateTimer = 2.4 + this.rng() * 3.8; }
       } else if (prev === STATES.TURN) {
         f.state = STATES.CRUISE;
         f.stateTimer = 2.2 + this.rng() * 3.6;
       } else {
-        // 从 CRUISE 随机切换
-        if (r < 0.24) {
-          f.state = STATES.BURST;
-          f.stateTimer = 0.65 + this.rng() * 0.75;
-        } else if (r < 0.44) {
-          f.state = STATES.GLIDE;
-          f.stateTimer = 1.1 + this.rng() * 1.6;
-        } else if (r < 0.66) {
-          f.state = STATES.HOVER;
-          f.stateTimer = 1.4 + this.rng() * 2.4;
-        } else {
-          f.state = STATES.CRUISE;
-          f.stateTimer = 2.5 + this.rng() * 4.0;
-        }
+        if (r < 0.22) { f.state = STATES.BURST; f.stateTimer = 0.65 + this.rng() * 0.75; }
+        else if (r < 0.42) { f.state = STATES.GLIDE; f.stateTimer = 1.1 + this.rng() * 1.6; }
+        else if (r < 0.64) { f.state = STATES.HOVER; f.stateTimer = 1.4 + this.rng() * 2.4; }
+        else { f.state = STATES.CRUISE; f.stateTimer = 2.5 + this.rng() * 4.0; }
       }
-      // 偶尔更新目标水深
-      const minY = this.height * f.profile.minYFrac;
-      const maxY = this.height * f.profile.maxYFrac;
-      f.targetY = lerp(minY, maxY, this.rng());
+      // 鲸豚/海兽/海龟周期性缓缓上浮换气
+      if (
+        (loc === LOCOMOTION.CETACEAN_FLUKE || loc === LOCOMOTION.PINNIPED_SWIM || loc === LOCOMOTION.RIGID_PADDLE) &&
+        r < 0.26
+      ) {
+        f.targetY = this.height * 0.14;
+      } else {
+        f.targetY = lerp(this.height * f.profile.minYFrac, this.height * f.profile.maxYFrac, this.rng());
+      }
     }
 
     step(dtSec) {
@@ -491,55 +827,166 @@
       for (let i = 0; i < N; i++) {
         const f = this.fish[i];
         const p = f.profile;
+        const loc = p.locomotion;
 
-        // 1. 状态机计时与切换
         f.stateTimer -= effDt;
-        if (f.stateTimer <= 0) {
-          this._transitionState(f);
+        if (f.stateTimer <= 0) this._transitionState(f);
+
+        // ===== 分支 A：固着生物（海葵/管虫/海鞘/藤壶） =====
+        if (loc === LOCOMOTION.SESSILE_SWAY) {
+          f.vx = 0; f.vy = 0; f.vz = 0; f.speed = 0;
+          f.y = sandSurfaceY(f.x, this.height) - 4;
+          f.waveAmp = 0; f.turnBend = 0; f.verticalWaveAmp = 0;
+          f.swayAngle = Math.sin(this.time * 1.45 + f.noiseSeed) * 0.13;
+          f.pulseScaleX = 1.0 + Math.sin(this.time * 1.1 + f.noiseSeed) * 0.035;
+          f.pulseScaleY = 1.0 - Math.sin(this.time * 1.1 + f.noiseSeed) * 0.04;
+          sc[f.state]++;
+          continue;
         }
 
-        // 2. Perlin 噪声驱动平滑巡航微调
+        // ===== 分支 B：花园鳗（半埋沙摇摆，大鱼靠近时缩入沙中） =====
+        if (loc === LOCOMOTION.GARDEN_EEL) {
+          f.vx = 0; f.vy = 0; f.vz = 0; f.speed = 0;
+          f.y = sandSurfaceY(f.x, this.height) - 2;
+          f.waveAmp = 0; f.turnBend = 0; f.verticalWaveAmp = 0;
+          let scared = false;
+          for (let j = 0; j < N; j++) {
+            if (i === j) continue;
+            const o = this.fish[j];
+            if (o.speed > 20 && Math.hypot(o.x - f.x, o.y - f.y) < 155) { scared = true; break; }
+          }
+          const targetBuried = scared ? 0.86 : 0.42;
+          f.buriedRatio = lerp(f.buriedRatio, targetBuried, clamp(effDt * (scared ? 5.5 : 1.6), 0, 1));
+          f.swayAngle = Math.sin(this.time * 1.9 + f.noiseSeed) * (scared ? 0.04 : 0.16);
+          sc[f.state]++;
+          continue;
+        }
+
+        // ===== 分支 C：伏沙双壳贝类（静息 / 扇贝偶发喷跳） =====
+        if (loc === LOCOMOTION.BIVALVE_REST) {
+          f.waveAmp = 0; f.turnBend = 0; f.verticalWaveAmp = 0;
+          const floorY = sandSurfaceY(f.x, this.height) - 4;
+          if (p.isScallop && f.state === STATES.BURST && f.hopTimer > 0) {
+            f.hopTimer -= effDt;
+            const prog = clamp(1 - f.hopTimer / 0.55, 0, 1);
+            const hopSpeed = 72 * (1 - prog * 0.5);
+            f.vx = Math.cos(f.yaw) * hopSpeed;
+            f.vz = Math.sin(f.yaw) * hopSpeed * 0.4;
+            f.x = clamp(f.x + f.vx * effDt, 40, this.width - 40);
+            f.z = clamp(f.z + f.vz * effDt, 24, this.depth - 24);
+            f.y = sandSurfaceY(f.x, this.height) - 4 - Math.sin(prog * Math.PI) * 34;
+            f.speed = hopSpeed;
+            f.pulseScaleY = 1.0 - 0.12 * Math.sin(prog * Math.PI * 3);
+          } else {
+            f.vx = 0; f.vy = 0; f.vz = 0; f.speed = 0;
+            f.y = lerp(f.y, floorY, clamp(effDt * 6, 0, 1));
+            f.pulseScaleY = 1.0;
+          }
+          sc[f.state]++;
+          continue;
+        }
+
+        // ===== 分支 D：螃蟹贴底横行（移动方向严格垂直于身体朝向 yaw！） =====
+        if (loc === LOCOMOTION.CRAB_SIDEWAYS) {
+          f.waveAmp = 0; f.turnBend = 0; f.verticalWaveAmp = 0; f.pitch = 0;
+          const marginX = Math.max(70, p.avoidRadius * 1.6);
+          // 接近左右边界时翻转横行方向
+          if (f.x < marginX && Math.cos(f.yaw + f.sideSign * Math.PI * 0.5) < 0) f.sideSign *= -1;
+          if (f.x > this.width - marginX && Math.cos(f.yaw + f.sideSign * Math.PI * 0.5) > 0) f.sideSign *= -1;
+
+          // 与同层底栖生物保持间距
+          for (let j = 0; j < N; j++) {
+            if (i === j) continue;
+            const o = this.fish[j];
+            const dist = Math.hypot(f.x - o.x, f.y - o.y, (f.z - o.z) * 0.9) || 0.001;
+            const minD = (p.avoidRadius + o.profile.avoidRadius) * 1.1;
+            if (dist < minD * 0.65 && i < j) overlapPairs++;
+            if (dist < minD * 0.85) {
+              const corr = (minD * 0.85 - dist) * 0.14;
+              f.x = clamp(f.x + ((f.x - o.x) / dist) * corr, 36, this.width - 36);
+              f.z = clamp(f.z + ((f.z - o.z) / dist) * corr * 0.7, 24, this.depth - 24);
+            }
+          }
+
+          const targetSpd = f.state === STATES.HOVER ? 0 : p.baseSpeed;
+          f.speed = lerp(f.speed, targetSpd, clamp(effDt * 5.0, 0, 1));
+          const moveAngle = f.yaw + f.sideSign * Math.PI * 0.5;
+          f.vx = Math.cos(moveAngle) * f.speed;
+          f.vz = Math.sin(moveAngle) * f.speed;
+          f.vy = 0;
+          f.x = clamp(f.x + f.vx * effDt, 36, this.width - 36);
+          f.z = clamp(f.z + f.vz * effDt, 24, this.depth - 24);
+          f.y = sandSurfaceY(f.x, this.height) - 4;
+          f.crawlBob = f.speed > 2 ? Math.abs(Math.sin(this.time * 10 + f.noiseSeed)) * 2.2 : 0;
+          sc[f.state]++;
+          continue;
+        }
+
+        // ===== 分支 E：螺 / 鲍 / 海胆 / 海星 / 海参 贴底慢爬 =====
+        if (loc === LOCOMOTION.BENTHIC_CRAWL) {
+          f.waveAmp = 0; f.turnBend = 0; f.verticalWaveAmp = 0; f.pitch = 0;
+          const nYaw = this.noise(f.noiseSeed + this.time * 0.12, i * 1.3);
+          let sx = Math.cos(f.yaw + nYaw * 0.3);
+          let sz = Math.sin(f.yaw + nYaw * 0.3);
+          const marginX = 75;
+          if (f.x < marginX) sx += 2.2;
+          else if (f.x > this.width - marginX) sx -= 2.2;
+          if (f.z < 40) sz += 1.6;
+          else if (f.z > this.depth - 40) sz -= 1.6;
+
+          const desiredYaw = Math.atan2(sz, sx);
+          f.yaw = wrapAngle(f.yaw + clamp(wrapAngle(desiredYaw - f.yaw), -p.turnRate * effDt, p.turnRate * effDt));
+          const targetSpd = f.state === STATES.HOVER ? 0 : p.baseSpeed;
+          f.speed = lerp(f.speed, targetSpd, clamp(effDt * 4.0, 0, 1));
+          f.vx = Math.cos(f.yaw) * f.speed;
+          f.vz = Math.sin(f.yaw) * f.speed;
+          f.vy = 0;
+          f.x = clamp(f.x + f.vx * effDt, 36, this.width - 36);
+          f.z = clamp(f.z + f.vz * effDt, 24, this.depth - 24);
+          f.y = sandSurfaceY(f.x, this.height) - 4;
+          if (p.isSoftCrawler) {
+            f.wavePhase = (f.wavePhase + 2.4 * effDt) % (Math.PI * 200);
+            f.pulseScaleX = 1.0 + Math.sin(f.wavePhase) * 0.055;
+            f.pulseScaleY = 1.0 - Math.sin(f.wavePhase) * 0.04;
+          } else {
+            f.pulseScaleX = 1.0; f.pulseScaleY = 1.0;
+          }
+          sc[f.state]++;
+          continue;
+        }
+
+        // ===== 分支 F：游动 / 脉动 / 潜游 / 滑翔 / 弹射 生物统一 3D 避让与导引 =====
         const nYaw = this.noise(f.noiseSeed + this.time * 0.22, i * 1.73 + 0.5);
         const nY = this.noise(f.noiseSeed + 31.7 + this.time * 0.18, i * 2.11 + 3.3);
         let steerX = Math.cos(f.yaw + nYaw * 0.45);
         let steerZ = Math.sin(f.yaw + nYaw * 0.45);
-        let steerY = (f.targetY - f.y) * 0.012 + nY * 0.28;
+        let steerY = (f.targetY - f.y) * 0.012 + nY * 0.26;
 
-        // 3. 软边界提前转向（左右壁 / 前后玻璃 / 水面与缸底）
-        const marginX = clamp(Math.max(105, p.avoidRadius * 2.3), 90, this.width * 0.28);
-        const marginZ = clamp(Math.max(48, this.depth * 0.18), 36, this.depth * 0.3);
+        const marginX = clamp(Math.max(100, p.avoidRadius * 2.2), 88, this.width * 0.28);
+        const marginZ = clamp(Math.max(46, this.depth * 0.18), 36, this.depth * 0.3);
         let wallUrgency = 0;
 
         if (f.x < marginX) {
           const u = clamp((marginX - f.x) / marginX, 0, 1);
-          steerX += (1.8 + u * 3.8);
-          wallUrgency = Math.max(wallUrgency, u);
+          steerX += (1.8 + u * 3.8); wallUrgency = Math.max(wallUrgency, u);
         } else if (f.x > this.width - marginX) {
           const u = clamp((f.x - (this.width - marginX)) / marginX, 0, 1);
-          steerX -= (1.8 + u * 3.8);
-          wallUrgency = Math.max(wallUrgency, u);
+          steerX -= (1.8 + u * 3.8); wallUrgency = Math.max(wallUrgency, u);
         }
-
         if (f.z < marginZ) {
           const u = clamp((marginZ - f.z) / marginZ, 0, 1);
-          steerZ += (1.4 + u * 3.0);
-          wallUrgency = Math.max(wallUrgency, u * 0.8);
+          steerZ += (1.4 + u * 3.0); wallUrgency = Math.max(wallUrgency, u * 0.8);
         } else if (f.z > this.depth - marginZ) {
           const u = clamp((f.z - (this.depth - marginZ)) / marginZ, 0, 1);
-          steerZ -= (1.4 + u * 3.0);
-          wallUrgency = Math.max(wallUrgency, u * 0.8);
+          steerZ -= (1.4 + u * 3.0); wallUrgency = Math.max(wallUrgency, u * 0.8);
         }
 
-        // 水层约束 + 水面/沙底提前缓冲
         const layerMinY = this.height * p.minYFrac;
-        const layerMaxY = this.height * p.maxYFrac;
-        if (f.y < layerMinY) {
-          steerY += clamp((layerMinY - f.y) / 60, 0, 1) * 1.4;
-        } else if (f.y > layerMaxY) {
-          steerY -= clamp((f.y - layerMaxY) / 60, 0, 1) * 1.4;
-        }
+        const layerMaxY = Math.min(this.height * p.maxYFrac, sandSurfaceY(f.x, this.height) - 10);
+        if (f.y < layerMinY) steerY += clamp((layerMinY - f.y) / 60, 0, 1) * 1.4;
+        else if (f.y > layerMaxY) steerY -= clamp((f.y - layerMaxY) / 60, 0, 1) * 1.4;
 
-        // 4. 鱼间防穿模分离 + 同种聚群（对齐 + 柔和聚合）
+        // 3D 避让 + 同种聚群
         let sepX = 0, sepY = 0, sepZ = 0;
         let cohX = 0, cohY = 0, cohZ = 0, aliX = 0, aliZ = 0, schoolCount = 0;
         let avoidUrgency = 0;
@@ -553,9 +1000,7 @@
           const dist = Math.hypot(dx, dy * 1.1, dz * 0.9) || 0.001;
           const minDist = (p.avoidRadius + o.profile.avoidRadius) * 1.12;
 
-          if (dist < minDist * 0.65 && i < j) {
-            overlapPairs++;
-          }
+          if (dist < minDist * 0.65 && i < j) overlapPairs++;
 
           if (dist < minDist * 1.35) {
             const push = Math.pow(clamp((minDist * 1.35 - dist) / (minDist * 1.35), 0, 1), 1.4);
@@ -565,7 +1010,6 @@
             sepZ += dz * inv * push * 2.8;
             avoidUrgency = Math.max(avoidUrgency, push);
 
-            // 过近时附加温和的防穿模位置分离，杜绝重叠
             if (dist < minDist * 0.78) {
               const corr = (minDist * 0.78 - dist) * 0.14;
               f.x += dx * inv * corr;
@@ -574,23 +1018,16 @@
             }
           }
 
-          // 同种聚群跟游
-          const schoolR = 260;
-          if (o.speciesId === f.speciesId && dist > minDist * 1.15 && dist < schoolR) {
-            cohX += o.x;
-            cohY += o.y;
-            cohZ += o.z;
-            aliX += Math.cos(o.yaw);
-            aliZ += Math.sin(o.yaw);
+          if (o.speciesId === f.speciesId && dist > minDist * 1.15 && dist < 260) {
+            cohX += o.x; cohY += o.y; cohZ += o.z;
+            aliX += Math.cos(o.yaw); aliZ += Math.sin(o.yaw);
             schoolCount++;
           }
         }
 
-        steerX += sepX;
-        steerY += sepY;
-        steerZ += sepZ;
+        steerX += sepX; steerY += sepY; steerZ += sepZ;
 
-        if (schoolCount > 0 && wallUrgency < 0.35 && avoidUrgency < 0.35) {
+        if (schoolCount > 0 && wallUrgency < 0.35 && avoidUrgency < 0.35 && p.schoolAffinity > 0.25) {
           const cx = cohX / schoolCount - f.x;
           const cy = cohY / schoolCount - f.y;
           const cz = cohZ / schoolCount - f.z;
@@ -601,92 +1038,153 @@
           steerY += clamp(cy / 90, -0.5, 0.5) * w * 0.5;
         }
 
-        // 5. 平滑角速度转向（有限最大转向率，绝不突然折返）
+        // 平滑转向（角速度受限）
         const desiredYaw = Math.atan2(steerZ, steerX);
         const yawDiff = wrapAngle(desiredYaw - f.yaw);
-
-        // 若需要明显转向且当前不在冲刺，自动切入 TURN 状态
-        if ((wallUrgency > 0.25 || avoidUrgency > 0.45 || Math.abs(yawDiff) > 0.62) && f.state !== STATES.BURST) {
-          if (f.state !== STATES.TURN) {
+        if ((wallUrgency > 0.25 || avoidUrgency > 0.45 || Math.abs(yawDiff) > 0.65) && f.state !== STATES.BURST) {
+          if (f.state !== STATES.TURN && loc !== LOCOMOTION.JELLYFISH_PULSE && loc !== LOCOMOTION.OTTER_SURFACE) {
             f.state = STATES.TURN;
-            f.stateTimer = Math.max(0.55, Math.min(1.4, Math.abs(yawDiff) / p.turnRate + 0.35));
+            f.stateTimer = Math.max(0.55, Math.min(1.4, Math.abs(yawDiff) / Math.max(0.5, p.turnRate) + 0.35));
           }
         }
-
         const maxTurn = p.turnRate * (wallUrgency > 0.55 ? 1.45 : 1.0);
         const desiredYawVel = clamp(yawDiff * 2.4, -maxTurn, maxTurn);
         f.yawVel = lerp(f.yawVel, desiredYawVel, clamp(effDt * 6.5, 0, 1));
         f.yaw = wrapAngle(f.yaw + f.yawVel * effDt);
 
-        // 6. 按状态设定目标速度（加速冲刺 / 减速滑行 / 悬停 / 巡游 / 转向）
+        // 按模态与状态计算目标速度与专属运动输出
         let targetSpeed = p.baseSpeed;
         let speedLerp = 2.6;
-        if (f.state === STATES.BURST) {
-          targetSpeed = p.baseSpeed * p.burstMult;
-          speedLerp = 5.5;
-        } else if (f.state === STATES.GLIDE) {
-          targetSpeed = p.baseSpeed * 0.46;
-          speedLerp = 1.6;
-        } else if (f.state === STATES.HOVER) {
-          targetSpeed = p.baseSpeed * 0.14;
-          speedLerp = 3.2;
-        } else if (f.state === STATES.TURN) {
-          targetSpeed = p.baseSpeed * 0.78;
-          speedLerp = 2.8;
+        let reverseVel = false; // 虾倒退弹射标志
+
+        if (loc === LOCOMOTION.JELLYFISH_PULSE) {
+          // 水母伞盖脉动：收缩推进，舒张缓沉
+          f.pulsePhase = (f.pulsePhase + 2.35 * effDt) % (Math.PI * 200);
+          const s = Math.sin(f.pulsePhase);
+          f.pulseScaleX = 1.0 - s * 0.11;
+          f.pulseScaleY = 1.0 + s * 0.12;
+          targetSpeed = p.baseSpeed * (0.45 + Math.max(0, s) * 1.15);
+          steerY += s > 0 ? -0.55 * s : 0.28;
+          f.waveAmp = 0; f.turnBend = 0; f.verticalWaveAmp = 0;
+        } else if (loc === LOCOMOTION.OTTER_SURFACE) {
+          // 海獭水面仰浮：随水面波浪轻荡
+          targetSpeed = f.state === STATES.HOVER ? 6 : p.baseSpeed;
+          f.crawlBob = Math.sin(this.time * 2.2 + f.noiseSeed) * 4.5;
+          f.waveAmp = 0; f.turnBend = 0;
+        } else if (loc === LOCOMOTION.FLATFISH_UNDULATE) {
+          if (f.state === STATES.HOVER) {
+            targetSpeed = 1.5;
+            f.targetY = sandSurfaceY(f.x, this.height) - 6;
+            steerY = (f.targetY - f.y) * 0.08;
+            f.verticalWaveAmp = lerp(f.verticalWaveAmp, 0.05, clamp(effDt * 4, 0, 1));
+          } else {
+            targetSpeed = p.baseSpeed;
+            f.verticalWaveAmp = lerp(f.verticalWaveAmp, p.verticalWaveAmp, clamp(effDt * 4, 0, 1));
+            f.verticalWavePhase = (f.verticalWavePhase + p.waveFreq * effDt * 2.4) % (Math.PI * 200);
+          }
+          f.waveAmp = 0; f.turnBend = 0;
+        } else if (loc === LOCOMOTION.SHRIMP_CRAWL_DART) {
+          if (f.state === STATES.BURST) {
+            // 虾遇惊腹部猛弯，向后弹射退游！
+            reverseVel = true;
+            targetSpeed = p.baseSpeed * p.burstMult;
+            speedLerp = 9.0;
+            steerY -= 0.7;
+          } else if (f.state === STATES.GLIDE) {
+            targetSpeed = p.baseSpeed * 0.5;
+            steerY += 0.45; // 弹射后落回底栖
+          } else if (f.state === STATES.HOVER) {
+            targetSpeed = 2;
+          } else {
+            targetSpeed = p.baseSpeed;
+          }
+          f.crawlBob = f.state === STATES.CRUISE ? Math.abs(Math.sin(this.time * 8 + f.noiseSeed)) * 1.6 : 0;
+        } else if (loc === LOCOMOTION.CEPHALOPOD_JET) {
+          // 头足类一喷一滑
+          f.pulsePhase = (f.pulsePhase + 2.6 * effDt) % (Math.PI * 200);
+          const jet = Math.max(0, Math.sin(f.pulsePhase));
+          f.pulseScaleX = 1.0 + jet * 0.07;
+          f.pulseScaleY = 1.0 - jet * 0.07;
+          targetSpeed = p.baseSpeed * (0.38 + jet * 1.15);
+          if (f.state === STATES.BURST) targetSpeed *= 1.5;
+          else if (f.state === STATES.HOVER) targetSpeed *= 0.25;
+        } else {
+          if (f.state === STATES.BURST) { targetSpeed = p.baseSpeed * p.burstMult; speedLerp = 5.5; }
+          else if (f.state === STATES.GLIDE) { targetSpeed = p.baseSpeed * 0.46; speedLerp = 1.6; }
+          else if (f.state === STATES.HOVER) { targetSpeed = p.baseSpeed * 0.14; speedLerp = 3.2; }
+          else if (f.state === STATES.TURN) { targetSpeed = p.baseSpeed * 0.78; speedLerp = 2.8; }
         }
+
         f.targetSpeed = targetSpeed;
         f.speed = lerp(f.speed, targetSpeed, clamp(effDt * speedLerp, 0, 1));
 
-        // 7. 速度向量严格对齐 yaw（确保鱼头朝向与游动方向完全一致）
-        const horizSpeed = Math.max(4, f.speed);
-        f.vx = Math.cos(f.yaw) * horizSpeed;
-        f.vz = Math.sin(f.yaw) * horizSpeed;
-        const targetVy = clamp(steerY * p.baseSpeed * 0.42, -p.baseSpeed * 0.38, p.baseSpeed * 0.38);
+        const dirSign = reverseVel ? -1 : 1;
+        const horizSpeed = Math.max(loc === LOCOMOTION.FLATFISH_UNDULATE && f.state === STATES.HOVER ? 0.5 : 4, f.speed);
+        f.vx = Math.cos(f.yaw) * horizSpeed * dirSign;
+        f.vz = Math.sin(f.yaw) * horizSpeed * dirSign;
+        const maxVy = Math.max(18, p.baseSpeed * 0.42);
+        const targetVy = clamp(steerY * Math.max(24, p.baseSpeed) * 0.45, -maxVy, maxVy);
         f.vy = lerp(f.vy, targetVy, clamp(effDt * 3.0, 0, 1));
 
-        // 更新位置并施加硬安全护栏（防止极端数值越界）
         f.x += f.vx * effDt;
         f.y += f.vy * effDt;
         f.z += f.vz * effDt;
 
         const padX = Math.max(24, p.avoidRadius * 0.55);
+        const maxSafeY = sandSurfaceY(f.x, this.height) - 6;
         f.x = clamp(f.x, padX, this.width - padX);
-        f.y = clamp(f.y, this.height * 0.09, this.height * 0.91);
+        f.y = clamp(f.y, this.height * 0.09, maxSafeY);
         f.z = clamp(f.z, 18, this.depth - 18);
 
-        // 俯仰角 pitch（抬头/低头）与轻微横滚 roll
-        const targetPitch = clamp(Math.atan2(-f.vy, Math.max(20, horizSpeed)), -0.34, 0.34);
-        f.pitch = lerp(f.pitch, targetPitch, clamp(effDt * 4.5, 0, 1));
+        // 俯仰角：海马与水母始终保持直立不俯仰
+        if (loc === LOCOMOTION.SEAHORSE_UPRIGHT || loc === LOCOMOTION.JELLYFISH_PULSE || loc === LOCOMOTION.OTTER_SURFACE) {
+          f.pitch = 0;
+          if (loc === LOCOMOTION.SEAHORSE_UPRIGHT) {
+            f.crawlBob = Math.sin(this.time * 2.4 + f.noiseSeed) * 3.2;
+          }
+        } else {
+          const targetPitch = clamp(Math.atan2(-f.vy, Math.max(20, horizSpeed)), -0.34, 0.34);
+          f.pitch = lerp(f.pitch, targetPitch, clamp(effDt * 4.5, 0, 1));
+        }
         f.roll = lerp(f.roll, clamp(-f.yawVel * 0.12, -0.22, 0.22), clamp(effDt * 4.5, 0, 1));
 
-        // 8. 身体行波摆动与胸鳍划水参数（与速度、状态、转向严格挂钩）
+        // 水平行波摆尾（仅 canBend === true 的鱼类与蛇形生物！）
         const speedRatio = f.speed / Math.max(15, p.baseSpeed);
-        let targetWaveAmp = p.waveAmp * clamp(0.45 + speedRatio * 0.65, 0.25, 1.8);
-        let waveFreqEff = p.waveFreq * clamp(0.55 + speedRatio * 0.62, 0.35, 2.1);
-
-        if (f.state === STATES.BURST) {
-          targetWaveAmp = p.waveAmp * 1.55;
-          waveFreqEff = p.waveFreq * 1.85;
-        } else if (f.state === STATES.GLIDE) {
-          targetWaveAmp = p.waveAmp * 0.26;
-          waveFreqEff = p.waveFreq * 0.48;
-        } else if (f.state === STATES.HOVER) {
-          targetWaveAmp = p.waveAmp * 0.38;
-          waveFreqEff = p.waveFreq * 0.72;
+        if (p.canBend) {
+          let targetWaveAmp = p.waveAmp * clamp(0.45 + speedRatio * 0.65, 0.25, 1.8);
+          let waveFreqEff = p.waveFreq * clamp(0.55 + speedRatio * 0.62, 0.35, 2.1);
+          if (f.state === STATES.BURST) { targetWaveAmp = p.waveAmp * 1.55; waveFreqEff = p.waveFreq * 1.85; }
+          else if (f.state === STATES.GLIDE) { targetWaveAmp = p.waveAmp * 0.26; waveFreqEff = p.waveFreq * 0.48; }
+          else if (f.state === STATES.HOVER) { targetWaveAmp = p.waveAmp * 0.36; waveFreqEff = p.waveFreq * 0.72; }
+          f.waveAmp = lerp(f.waveAmp, targetWaveAmp, clamp(effDt * 5.0, 0, 1));
+          f.wavePhase = (f.wavePhase + waveFreqEff * effDt * Math.PI * 2 * 0.38) % (Math.PI * 200);
+          const targetTurnBend = clamp(f.yawVel / Math.max(0.5, p.turnRate), -1.25, 1.25);
+          f.turnBend = lerp(f.turnBend, targetTurnBend, clamp(effDt * 6.0, 0, 1));
+        } else {
+          f.waveAmp = 0;
+          f.turnBend = 0;
         }
-        if (!p.canBend) targetWaveAmp *= 0.2;
 
-        f.waveAmp = lerp(f.waveAmp, targetWaveAmp, clamp(effDt * 5.0, 0, 1));
-        f.wavePhase = (f.wavePhase + waveFreqEff * effDt * Math.PI * 2 * 0.38) % (Math.PI * 200);
+        // 上下背腹打尾（鲸豚 / 鳍足海兽 / 比目鱼）
+        if (p.verticalWaveAmp > 0 && loc !== LOCOMOTION.FLATFISH_UNDULATE) {
+          const vFreq = p.waveFreq * clamp(0.65 + speedRatio * 0.55, 0.5, 1.8);
+          f.verticalWavePhase = (f.verticalWavePhase + vFreq * effDt * Math.PI * 2 * 0.36) % (Math.PI * 200);
+          f.verticalWaveAmp = lerp(f.verticalWaveAmp, p.verticalWaveAmp * clamp(0.6 + speedRatio * 0.5, 0.4, 1.4), clamp(effDt * 4, 0, 1));
+        }
 
-        // 转向弯曲度（向弯道内侧弯曲）
-        const targetTurnBend = p.canBend ? clamp(f.yawVel / Math.max(0.5, p.turnRate), -1.25, 1.25) : 0;
-        f.turnBend = lerp(f.turnBend, targetTurnBend, clamp(effDt * 6.0, 0, 1));
+        // 鳐魟双翼上下扇动
+        if (p.wingAmp > 0) {
+          const wFreq = p.waveFreq * clamp(0.75 + speedRatio * 0.4, 0.6, 1.5);
+          f.wingPhase = (f.wingPhase + wFreq * effDt * Math.PI * 2 * 0.34) % (Math.PI * 200);
+          f.wingAmp = p.wingAmp;
+        }
 
-        // 胸鳍划水：悬停时进入高频小幅划动，滑行/冲刺时收拢
+        // 胸鳍 / 鳍肢划水
         let pecFreqEff = p.pectoralFreq;
         let targetPecAmp = 0.45;
-        if (f.state === STATES.HOVER) {
+        if (loc === LOCOMOTION.RIGID_PADDLE || loc === LOCOMOTION.SEAHORSE_UPRIGHT || loc === LOCOMOTION.RIGID_FIN_FISH) {
+          targetPecAmp = 0.92;
+        } else if (f.state === STATES.HOVER) {
           pecFreqEff = p.pectoralFreq * 2.35;
           targetPecAmp = 0.92;
         } else if (f.state === STATES.TURN) {
@@ -711,18 +1209,22 @@
       const out = new Array(this.fish.length);
       for (let i = 0; i < this.fish.length; i++) {
         const f = this.fish[i];
+        const p = f.profile;
         out[i] = {
           id: f.id,
           speciesId: f.speciesId,
           name: f.name,
-          group: f.profile.group,
-          water: f.profile.water,
-          conservation: f.profile.conservation,
-          lenCm: f.profile.lenCm,
+          group: p.group,
+          water: p.water,
+          conservation: p.conservation,
+          lenCm: p.lenCm,
+          locomotion: p.locomotion,
+          locomotionLabel: p.locomotionLabel,
+          isBottomLocked: p.isBottomLocked,
           state: f.state,
           stateLabel: STATE_LABELS[f.state] || f.state,
-          waterLayer: f.profile.waterLayer,
-          layerLabel: LAYER_LABELS[f.profile.waterLayer] || f.profile.waterLayer,
+          waterLayer: p.waterLayer,
+          layerLabel: LAYER_LABELS[p.waterLayer] || p.waterLayer,
           x: f.x,
           y: f.y,
           z: f.z,
@@ -733,15 +1235,26 @@
           yaw: f.yaw,
           pitch: f.pitch,
           roll: f.roll,
-          sizeScale: f.profile.sizeScale,
+          sizeScale: p.sizeScale,
           wavePhase: f.wavePhase,
           waveAmp: f.waveAmp,
+          waveK: p.waveK,
+          waveHeadCut: p.waveHeadCut,
           turnBend: f.turnBend,
+          verticalWavePhase: f.verticalWavePhase,
+          verticalWaveAmp: f.verticalWaveAmp,
+          wingPhase: f.wingPhase,
+          wingAmp: f.wingAmp,
+          pulseScaleX: f.pulseScaleX,
+          pulseScaleY: f.pulseScaleY,
+          swayAngle: f.swayAngle,
+          crawlBob: f.crawlBob,
+          buriedRatio: f.buriedRatio,
           pectoralPhase: f.pectoralPhase,
           pectoralAmp: f.pectoralAmp,
-          bodyLenPx: f.profile.bodyLenPx,
-          avoidRadius: f.profile.avoidRadius,
-          canBend: f.profile.canBend,
+          bodyLenPx: p.bodyLenPx,
+          avoidRadius: p.avoidRadius,
+          canBend: p.canBend,
         };
       }
       return out;
@@ -752,6 +1265,9 @@
     STATES,
     STATE_LABELS,
     LAYER_LABELS,
+    LOCOMOTION,
+    LOCOMOTION_LABELS,
+    sandSurfaceY,
     createRng,
     createPerlin,
     deriveSpeciesProfile,
