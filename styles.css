@@ -128,7 +128,7 @@ main{padding:0 12px}
 /* 日志 */
 .log{display:flex;flex-direction:column;gap:10px;padding:0 4px}
 .entry{display:flex;gap:10px;border:1px solid var(--line);border-radius:14px;background:var(--card);padding:8px;align-items:center}
-.entry img{width:84px;height:64px;object-fit:cover;border-radius:10px;background:#e9dec5;flex:none}
+.entry img{width:84px;height:64px;object-fit:contain;border-radius:10px;background:#e9dec5;flex:none}
 .entry .info{flex:1;min-width:0}
 .entry .n{font-family:"Noto Serif CJK SC",serif;font-size:18px}
 .entry .m{font-size:13px;color:var(--ink2);margin-top:2px}

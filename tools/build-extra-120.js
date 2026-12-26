@@ -528,7 +528,7 @@ function buildReef(d) {
   const isBat = sh === "batfish";
   const isAngel = sh === "angel" || sh === "butterfly";
   const isSlim = sh === "slim" || sh === "dart" || sh === "mandarin";
-  const W = isSlim ? 62 : (isBanner || isBat || isAngel ? 50 : 54);
+  const W = isSlim ? 62 : (isBanner || isBat || isAngel ? 46 : (sh === "tang" ? 48 : 52));
   const H = 18;
   const L = isBanner || isBat ? 30 : (isAngel ? 28 : (isSlim ? 18 : 24));
   const v = new Vol(W, H, L);
@@ -660,12 +660,12 @@ function buildReef(d) {
 
 // 9. 狮子鱼模板（红白黑斑马体 + 华丽放射长背棘与孔雀扇形胸鳍）
 function buildLionfish(d) {
-  const W = 66, H = 34, L = 30;
+  const W = 54, H = 32, L = 30;
   const v = new Vol(W, H, L);
-  const cy = 17, zc = 12;
+  const cy = 16, zc = 11;
   // Striped body
-  for (let x = 16; x <= 62; x++) {
-    const t = (x - 16) / 46;
+  for (let x = 13; x <= 48; x++) {
+    const t = (x - 13) / 35;
     const prof = Math.pow(Math.sin(t * Math.PI * 0.92 + 0.08), 0.65);
     const ry = 5.5 * prof, rz = 6.2 * prof;
     for (let z = 0; z < L; z++) {
@@ -679,63 +679,59 @@ function buildLionfish(d) {
     }
   }
   // Translucent spotted tail
-  for (let x = 4; x <= 16; x++) {
-    const s = 2 + ((16 - x) / 12) * 6;
+  for (let x = 3; x <= 13; x++) {
+    const s = 2 + ((13 - x) / 10) * 6;
     for (let z = Math.floor(zc - s); z <= Math.ceil(zc + s); z++) v.set(x, cy, z, (x + z) % 3 === 0 ? "P" : "W");
   }
   // 10 Dramatic radiating long dorsal venom spines!
   for (let i = 0; i < 10; i++) {
-    const bx = 24 + i * 3.4;
-    const ang = -0.55 + (i / 9) * 1.1;
-    v.seg(bx, cy, zc + 5, bx + Math.sin(ang) * 9, cy, Math.min(L - 1.2, zc + 5 + Math.cos(ang) * 11), 1.0, 0.55, i % 2 === 0 ? "B" : "W");
+    const bx = 18 + i * 2.7;
+    const ang = -0.52 + (i / 9) * 1.04;
+    v.seg(bx, cy, zc + 5, bx + Math.sin(ang) * 8, cy, Math.min(L - 1.0, zc + 5 + Math.cos(ang) * 14), 1.0, 0.55, i % 2 === 0 ? "B" : "W");
   }
   // Wide peacock-fan pectoral wing spines on both sides
   for (const side of [-1, 1]) {
     for (let i = 0; i < 6; i++) {
       const ang = -0.6 + (i / 5) * 1.2;
-      v.seg(48, cy + side * 4.5, zc - 1, 48 - Math.cos(ang) * 14, cy + side * (5 + Math.sin(ang * 0.5 + 0.8) * 12), zc - 2 + (i - 2.5) * 2.2, 1.0, 0.55, i % 2 === 0 ? "B" : "W");
+      v.seg(38, cy + side * 4.2, zc - 1, 38 - Math.cos(ang) * 12, cy + side * (4.5 + Math.sin(ang * 0.5 + 0.8) * 11), zc - 2 + (i - 2.5) * 2.6, 1.0, 0.55, i % 2 === 0 ? "B" : "W");
     }
-    v.ball(56, cy + side * 3.8, zc + 2.2, 1.6, 1.4, 1.6, "E");
+    v.ball(44, cy + side * 3.6, zc + 2.2, 1.6, 1.4, 1.6, "E");
   }
   return finStack(d, v, makePal(d), 1.38);
 }
 
 // 10. 海马 / 草海龙 / 叶海龙模板
 function buildSeahorse(d) {
-  const W = 44, H = 24, L = 30;
+  const W = d.leafy ? 40 : 30, H = 20, L = 30;
   const v = new Vol(W, H, L);
-  const cy = 13;
-  // Curled prehensile tail (z = 1..10)
+  const cy = 10;
+  const ox = d.leafy ? 20 : 12;
   for (let i = 0; i <= 26; i++) {
     const t = i / 26;
     const ang = t * Math.PI * 1.55;
-    const x = 25 + Math.cos(ang) * (5.5 - t * 2.5);
-    const z = 4.5 + Math.sin(ang) * 4.0 + t * 5.0;
-    v.ball(x, cy, z, 2.2 - t * 0.8, 2.0 - t * 0.7, 1.5, i % 3 === 0 ? "P" : "M");
+    const x = ox + Math.cos(ang) * (4.2 - t * 2.0);
+    const z = 4.2 + Math.sin(ang) * 3.5 + t * 5.2;
+    v.ball(x, cy, z, 1.8 - t * 0.65, 1.6 - t * 0.55, 1.3, i % 3 === 0 ? "P" : "M");
   }
-  // Arched ringed belly & neck (z = 9..22)
-  for (let z = 9; z <= 22; z++) {
-    const t = (z - 9) / 13;
-    const cx = 24 + Math.sin(t * Math.PI) * 5.5;
-    const rx = 5.6 * Math.sin(t * Math.PI * 0.85 + 0.25);
+  for (let z = 9; z <= 23; z++) {
+    const t = (z - 9) / 14;
+    const cx = ox + Math.sin(t * Math.PI) * 3.8;
+    const rx = 4.2 * Math.sin(t * Math.PI * 0.85 + 0.22);
     const ry = rx * 0.72;
     v.ball(cx, cy, z, rx, ry, 1.2, z % 2 === 0 ? "B" : "M");
   }
-  // Horse head + coronet + long tubular snout pointing right (+x)
-  v.ball(28, cy, 23.5, 5.0, 4.0, 3.6, "B");
-  v.ball(26, cy, 26.5, 2.4, 2.0, 1.8, "P"); // crown
-  v.seg(30, cy, 23.5, 40, cy, 22.5, 1.9, 1.0, "M"); // tubular snout
-  for (const side of [-1, 1]) v.ball(30, cy + side * 3.2, 24.5, 1.4, 1.2, 1.4, "E");
-  // Dorsal fin
-  v.ball(18, cy, 15.5, 3.2, 0.9, 3.5, "H");
-  // Leafy kelp appendages for 草海龙 / 叶海龙
+  v.ball(ox + 3, cy, 24.5, 4.0, 3.2, 3.2, "B");
+  v.ball(ox + 1.5, cy, 28.0, 2.0, 1.6, 1.6, "P");
+  v.seg(ox + 6, cy, 24.5, Math.min(W - 2, ox + 15), cy, 23.5, 1.5, 0.8, "M");
+  for (const side of [-1, 1]) v.ball(ox + 4.5, cy + side * 2.6, 25.5, 1.2, 1.1, 1.2, "E");
+  v.ball(ox - 4.5, cy, 16.0, 2.5, 0.8, 3.2, "H");
   if (d.leafy) {
     const count = d.leafy === "leafy" ? 10 : 6;
     for (let i = 0; i < count; i++) {
       const z = 5 + i * 2.1;
       const side = i % 2 === 0 ? 1 : -1;
-      const bx = 22 + (i % 3) * 3;
-      v.seg(bx, cy, z, bx - 9 - (i % 2) * 4, cy + side * 7, z + (i % 3 - 1) * 2.5, 1.2, 2.2, i % 2 === 0 ? "M" : "P");
+      const bx = ox - 1 + (i % 3) * 2;
+      v.seg(bx, cy, z, bx - 9 - (i % 2) * 3, cy + side * 5.5, z + (i % 3 - 1) * 2.5, 1.1, 2.0, i % 2 === 0 ? "M" : "P");
     }
   }
   return finStack(d, v, makePal(d), 1.48);
@@ -743,41 +739,38 @@ function buildSeahorse(d) {
 
 // 11. 箱鲀 / 刺豚模板
 function buildBoxfish(d) {
-  const W = 58, H = 26, L = 22;
+  const W = 42, H = 24, L = 24;
   const v = new Vol(W, H, L);
-  const cy = 13, zc = 11;
-  // Rounded cube boxy torso
-  for (let x = 16; x <= 48; x++) {
-    for (let y = 5; y <= 21; y++) {
-      for (let z = 4; z <= 18; z++) {
-        const nx = (x - 32) / 16, ny = (y - cy) / 8, nz = (z - zc) / 7;
+  const cy = 12, zc = 12;
+  for (let x = 11; x <= 34; x++) {
+    for (let y = 4; y <= 20; y++) {
+      for (let z = 3; z <= 21; z++) {
+        const nx = (x - 22.5) / 11.5, ny = (y - cy) / 8, nz = (z - zc) / 9;
         if (Math.pow(Math.abs(nx), 4) + Math.pow(Math.abs(ny), 4) + Math.pow(Math.abs(nz), 4) <= 1) {
-          const spot = ((x % 5 === 0) && (z % 5 === 0) && (y <= 7 || y >= 19 || z >= 16));
-          v.set(x, y, z, spot ? "P" : (z > 14 ? "B" : z < 7 ? "W" : "M"));
+          const spot = ((x % 5 === 0) && (z % 5 === 0) && (y <= 6 || y >= 18 || z >= 18));
+          v.set(x, y, z, spot ? "P" : (z > 16 ? "B" : z < 7 ? "W" : "M"));
         }
       }
     }
   }
-  // Cute tail + puckered lips + eyes
-  v.seg(16, cy, zc, 5, cy, zc, 2.2, 4.2, "B");
-  v.ball(49, cy, zc - 1, 2.2, 2.5, 2.0, "H");
+  v.seg(11, cy, zc, 3, cy, zc, 2.0, 4.0, "B");
+  v.ball(35, cy, zc - 1, 2.0, 2.4, 2.0, "H");
   for (const side of [-1, 1]) {
-    v.ball(44, cy + side * 7.2, zc + 3, 1.8, 1.4, 1.8, "E");
-    v.set(44.8, cy + side * 7.8, zc + 4, "e");
-    if (d.horns) v.seg(46, cy + side * 5.2, zc + 5.5, 55, cy + side * 6.5, zc + 7.2, 1.2, 0.55, "H");
+    v.ball(31, cy + side * 7.2, zc + 3.5, 1.8, 1.4, 1.8, "E");
+    v.set(31.8, cy + side * 7.8, zc + 4.5, "e");
+    if (d.horns) v.seg(33, cy + side * 5.0, zc + 6.5, 40, cy + side * 6.0, zc + 8.5, 1.1, 0.55, "H");
   }
-  return finStack(d, v, makePal(d), 1.32);
+  return finStack(d, v, makePal(d), 1.28);
 }
 
 function buildPorcupine(d) {
-  const W = 62, H = 36, L = 24;
+  const W = 48, H = 34, L = 26;
   const v = new Vol(W, H, L);
-  const cx = 33, cy = 18, zc = 12;
-  // Inflated round balloon body
-  for (let z = 3; z <= 21; z++) {
-    for (let y = 4; y <= 32; y++) {
-      for (let x = 14; x <= 52; x++) {
-        const d2 = ((x - cx) / 17) ** 2 + ((y - cy) / 12) ** 2 + ((z - zc) / 9) ** 2;
+  const cx = 26, cy = 17, zc = 13;
+  for (let z = 3; z <= 23; z++) {
+    for (let y = 4; y <= 30; y++) {
+      for (let x = 11; x <= 41; x++) {
+        const d2 = ((x - cx) / 13) ** 2 + ((y - cy) / 11.5) ** 2 + ((z - zc) / 10) ** 2;
         if (d2 <= 1) {
           const zn = (z - 3) / 18;
           let ch = zn > 0.65 ? "B" : zn > 0.3 ? "M" : "W";
@@ -791,15 +784,15 @@ function buildPorcupine(d) {
   for (let i = 0; i < 24; i++) {
     const az = (i / 24) * Math.PI * 2;
     const el = ((i % 3) - 1) * 0.55;
-    const sx = cx + Math.cos(az) * Math.cos(el) * 16;
-    const sy = cy + Math.sin(az) * Math.cos(el) * 11;
-    const sz = zc + Math.sin(el) * 8.5;
-    v.seg(sx, sy, sz, sx + Math.cos(az) * 3.5, sy + Math.sin(az) * 3.5, sz + Math.sin(el) * 3.0, 0.9, 0.5, "H");
+    const sx = cx + Math.cos(az) * Math.cos(el) * 12;
+    const sy = cy + Math.sin(az) * Math.cos(el) * 10.5;
+    const sz = zc + Math.sin(el) * 9.5;
+    v.seg(sx, sy, sz, sx + Math.cos(az) * 3.5, sy + Math.sin(az) * 3.5, sz + Math.sin(el) * 3.2, 0.9, 0.5, "H");
   }
-  v.seg(15, cy, zc, 5, cy, zc, 2.5, 4.0, "M");
+  v.seg(13, cy, zc, 4, cy, zc, 2.2, 3.8, "M");
   for (const side of [-1, 1]) {
-    v.ball(47, cy + side * 7.5, zc + 2.5, 2.0, 1.8, 2.0, "E");
-    v.set(47.8, cy + side * 8.2, zc + 3.5, "e");
+    v.ball(36, cy + side * 7.0, zc + 2.5, 2.0, 1.8, 2.0, "E");
+    v.set(36.8, cy + side * 7.8, zc + 3.5, "e");
   }
   return finStack(d, v, makePal(d), 1.25);
 }
@@ -841,53 +834,48 @@ function buildSunfish(d) {
 
 // 13. 深海灯笼鱼 / 黑鮟鱇模板（黑圆球身 + 尖牙大口 + 头顶发光诱饵灯）
 function buildAnglerDeep(d) {
-  const W = 68, H = 28, L = 26;
+  const W = 52, H = 26, L = 28;
   const v = new Vol(W, H, L);
-  const cy = 14, zc = 10;
-  // Bulbous dark body
-  v.ball(32, cy, zc, 16, 10, 8.5, "B");
-  v.ball(32, cy, zc + 2, 13, 8.5, 6.5, "M");
-  // Tail
-  v.seg(16, cy, zc, 5, cy, zc, 2.8, 5.2, "D");
-  // Huge gaping jaw + bright white needle teeth
-  v.ball(47, cy, zc - 2, 6, 7.5, 4.5, "B");
-  for (let i = -5; i <= 5; i += 2) {
-    v.seg(50, cy + i, zc - 4.5, 51, cy + i, zc - 0.5, 0.7, 0.45, "e");
-    v.seg(49, cy + i, zc + 3.5, 50, cy + i, zc + 0.5, 0.7, 0.45, "e");
+  const cy = 13, zc = 10;
+  v.ball(23, cy, zc, 12, 9.5, 9.2, "B");
+  v.ball(23, cy, zc + 2, 10, 8.0, 7.2, "M");
+  v.seg(11, cy, zc, 3, cy, zc, 2.4, 4.6, "D");
+  v.ball(34, cy, zc - 2, 5.2, 7.0, 4.5, "B");
+  for (let i = -4; i <= 4; i += 2) {
+    v.seg(37, cy + i, zc - 4.5, 38, cy + i, zc - 0.5, 0.7, 0.45, "e");
+    v.seg(36, cy + i, zc + 3.5, 37, cy + i, zc + 0.5, 0.7, 0.45, "e");
   }
-  // Curved glowing fishing rod + bright luminescent lure bulb!
-  v.seg(40, cy, zc + 8, 52, cy, 23, 1.0, 0.75, "M");
-  v.seg(52, cy, 23, 61, cy, 17, 0.75, 0.65, "M");
-  v.ball(62, cy, 15.5, 2.8, 2.8, 2.6, "P"); // glowing lure!
-  v.set(62, cy, 17.5, "e");
-  for (const side of [-1, 1]) v.ball(44, cy + side * 6.5, zc + 3.5, 1.5, 1.4, 1.5, "e");
-  return finStack(d, v, makePal(d), 1.34);
+  v.seg(28, cy, zc + 8.5, 39, cy, 25.5, 1.0, 0.75, "M");
+  v.seg(39, cy, 25.5, 47, cy, 19.0, 0.75, 0.65, "M");
+  v.ball(48, cy, 17.5, 2.6, 2.6, 2.5, "P");
+  v.set(48, cy, 19.5, "e");
+  for (const side of [-1, 1]) v.ball(32, cy + side * 6.0, zc + 3.5, 1.5, 1.4, 1.5, "e");
+  return finStack(d, v, makePal(d), 1.38);
 }
 
 // 14. 深海奇特鱼类模板（尖牙/蝰鱼/巨口/矛尾/桶眼/银斧）
 function buildDeepFish(d) {
   const sh = d.shape;
-  const W = sh === "hatchet" ? 56 : 78;
+  const W = sh === "hatchet" ? 38 : 78;
   const H = 20;
-  const L = sh === "hatchet" ? 26 : 20;
+  const L = sh === "hatchet" ? 28 : 20;
   const v = new Vol(W, H, L);
   const cy = 10, zc = L / 2;
 
   if (sh === "hatchet") {
-    // Ultra-tall gleaming silver axe silhouette + glowing blue belly
-    for (let x = 22; x <= 48; x++) {
-      const t = (x - 22) / 26;
-      const topZ = 14 + Math.sin(t * Math.PI) * 8;
-      const botZ = 12 - Math.sin(t * Math.PI * 0.85) * 10;
+    for (let x = 14; x <= 34; x++) {
+      const t = (x - 14) / 20;
+      const topZ = 15 + Math.sin(t * Math.PI) * 10;
+      const botZ = 13 - Math.sin(t * Math.PI * 0.85) * 11.5;
       for (let z = Math.floor(botZ); z <= Math.ceil(topZ); z++) {
         for (let y = cy - 2; y <= cy + 2; y++) {
           v.set(x, y, z, z <= botZ + 2 ? "P" : (z > topZ - 2 ? "B" : "M"));
         }
       }
     }
-    v.seg(22, cy, 14, 6, cy, 14, 2.2, 4.5, "M");
-    for (const side of [-1, 1]) v.ball(44, cy + side * 2, 18, 1.6, 1.2, 1.6, "E");
-    return finStack(d, v, makePal(d), 1.42);
+    v.seg(14, cy, 15, 3, cy, 15, 2.0, 4.2, "M");
+    for (const side of [-1, 1]) v.ball(31, cy + side * 2, 20, 1.6, 1.2, 1.6, "E");
+    return finStack(d, v, makePal(d), 1.45);
   }
 
   // Elongated deep-sea fish body
@@ -979,9 +967,9 @@ function buildSharkDeep(d) {
 
 // 16. 鹦鹉螺模板（经典直立平面螺旋气室贝壳+棕红虎斑+前方细触手）
 function buildNautilus(d) {
-  const W = 58, H = 26, L = 26;
+  const W = 46, H = 24, L = 28;
   const v = new Vol(W, H, L);
-  const cx = 26, cy = 13, cz = 13.5;
+  const cx = 19, cy = 12, cz = 14.5;
   // Planar logarithmic spiral shell in the X-Z plane!
   const steps = 110;
   for (let i = 0; i <= steps; i++) {
@@ -995,15 +983,14 @@ function buildNautilus(d) {
     const stripe = Math.floor(i / 4) % 2 === 0 && sz > cz - 4;
     v.ball(sx, cy, sz, tubeR, tubeR * 0.88, tubeR, stripe ? "B" : "M");
   }
-  // Hood + large eye + cluster of fine tentacles extending forward (+x)
-  v.ball(39, cy, 15.5, 5.2, 4.8, 3.2, "P");
-  for (const side of [-1, 1]) v.ball(40, cy + side * 4.2, 12.2, 1.8, 1.4, 1.8, "E");
+  v.ball(32, cy, 16.5, 4.8, 4.5, 3.0, "P");
+  for (const side of [-1, 1]) v.ball(33, cy + side * 4.0, 13.2, 1.8, 1.4, 1.8, "E");
   for (let i = 0; i < 9; i++) {
-    const dy = (i - 4) * 1.4;
+    const dy = (i - 4) * 1.3;
     const dz = ((i % 3) - 1) * 2.2;
-    v.seg(39, cy + dy * 0.4, 10 + dz * 0.5, 54, cy + dy, 8 + dz, 0.9, 0.55, "W");
+    v.seg(32, cy + dy * 0.4, 11 + dz * 0.5, 44, cy + dy, 9 + dz, 0.85, 0.5, "W");
   }
-  return finStack(d, v, makePal(d), 1.42);
+  return finStack(d, v, makePal(d), 1.44);
 }
 
 // 17. 小飞象章鱼 / 吸血乌贼模板

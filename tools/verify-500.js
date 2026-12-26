@@ -99,3 +99,36 @@ console.log("Regions:", regions, "Waters:", waters, "Conservation:", consCount);
 console.log("Layers:", minL + ".." + maxL, "ValidateErrs:", valErrs, "DupSigs:", dupSigs);
 console.log("Enclosed holes (>=2px):", holeSpecies.length, holeSpecies.slice(0, 15));
 if (valErrs > 0 || dupSigs > 0) process.exit(1);
+
+// Biological side-view H/W sanity assertions for key iconic body plans
+const SIDE_TARGETS = {
+  fancheyu: [1.05, 1.65],
+  haima: [1.45, 2.30],
+  guandaoyu: [0.82, 1.35],
+  yuanyanyu: [0.85, 1.35],
+  huangdishenxian: [0.75, 1.25],
+  renzidie: [0.75, 1.25],
+  landiao: [0.55, 0.90],
+  huangxiangtun: [0.55, 0.90],
+  citun: [0.55, 0.95],
+  denglongyu: [0.58, 0.95],
+  yingwuluo: [0.75, 1.20],
+  yinfuyu: [0.85, 1.35],
+  shiziyu: [0.68, 1.15],
+  hujing: [0.35, 0.60],
+  jiyu: [0.40, 0.60],
+  jinchang: [0.48, 0.72],
+};
+let ratioFails = [];
+for (const [id, [lo, hi]] of Object.entries(SIDE_TARGETS)) {
+  const st = stacks.find(s => s.id === id);
+  const im = Stack.renderImage(st, { yaw: 0, pitch: 0 });
+  let x0=im.w, x1=-1, y0=im.h, y1=-1;
+  for (let y=0; y<im.h; y++) for (let x=0; x<im.w; x++) if (im.rgba[(y*im.w+x)*4+3]) {
+    if (x<x0) x0=x; if (x>x1) x1=x; if (y<y0) y0=y; if (y>y1) y1=y;
+  }
+  const r = (y1-y0+1) / Math.max(1, x1-x0+1);
+  if (r < lo || r > hi) ratioFails.push(`${id}=${r.toFixed(2)} (want ${lo}..${hi})`);
+}
+console.log("Side H/W sanity check:", ratioFails.length === 0 ? "PASS (16/16 iconic targets)" : "FAIL: " + ratioFails.join(", "));
+if (ratioFails.length > 0) process.exit(1);

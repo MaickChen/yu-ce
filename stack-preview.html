@@ -31,7 +31,7 @@
   dialog::backdrop { background: rgba(30, 36, 34, 0.45); }
   .panel { display: grid; grid-template-columns: 0.9fr 1.1fr; gap: 18px; padding: 18px; }
   .stage { background: #f7f3ea; border-radius: 14px; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 12px; min-height: 360px; }
-  .stage canvas { width: 100%; max-width: 440px; height: 340px; image-rendering: pixelated; image-rendering: crisp-edges; cursor: grab; }
+  .stage canvas { width: 100%; max-width: 440px; height: 340px; object-fit: contain; image-rendering: pixelated; image-rendering: crisp-edges; cursor: grab; }
   .stage canvas:active { cursor: grabbing; }
   .ctrl { display: flex; flex-direction: column; gap: 10px; }
   .ctrl label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
