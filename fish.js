@@ -901,6 +901,20 @@
   if (typeof window !== "undefined" && Array.isArray(window.YUCE_SPECIES_EXTRA)) {
     window.YUCE_SPECIES_EXTRA.forEach((s) => SPECIES.push(s));
   }
+  if (typeof window !== "undefined" && window.YUCE_META_PATCHES && typeof window.YUCE_META_PATCHES === "object") {
+    const patches = window.YUCE_META_PATCHES;
+    SPECIES.forEach((s) => {
+      const p = patches[s.id];
+      if (!p) return;
+      if (Array.isArray(p.len) && p.len.length >= 2) s.len = p.len.slice(0, 2);
+      else if (Array.isArray(p.lenCm) && p.lenCm.length >= 2) s.len = p.lenCm.slice(0, 2);
+      if (Array.isArray(p.jin) && p.jin.length >= 2) s.jin = p.jin.slice(0, 2);
+      if (typeof p.hint === "string") s.hint = p.hint;
+      else if (typeof p.note === "string") s.hint = p.note;
+      if (typeof p.water === "string") s.water = p.water;
+      if (typeof p.conservation === "boolean") s.conservation = p.conservation;
+    });
+  }
   const BY = Object.fromEntries(SPECIES.map((s) => [s.id, s]));
   window.YUCE_SPECIES = SPECIES;
   window.YUCE_TOP_PITCH_IDS = FLAT_IDS;

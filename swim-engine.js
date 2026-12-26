@@ -159,7 +159,18 @@
     return +scale.toFixed(3);
   }
 
-  // ---------- 精确运动模态分类器（500/500 生物学事实覆盖） ----------
+  // ---------- 外部运动模态精细覆盖（locomotion-overrides.js） ----------
+  const _g = typeof window !== "undefined" ? window : (typeof globalThis !== "undefined" ? globalThis : null);
+  let LOCOMOTION_OVERRIDES = (_g && _g.YUCE_LOCOMOTION_OVERRIDES) || {};
+  if (typeof require === "function" && typeof module !== "undefined") {
+    try {
+      const loaded = require("./locomotion-overrides.js");
+      if (loaded && typeof loaded === "object") LOCOMOTION_OVERRIDES = loaded;
+    } catch (_) {}
+  }
+  const VALID_LOCOMOTIONS = new Set(Object.values(LOCOMOTION));
+
+    // ---------- 精确运动模态分类器（500/500 生物学事实覆盖） ----------
   const SESSILE_IDS = new Set(["lvhaikui", "haiqiao", "juxingguanchong", "gouzhualuo"]);
   const SCALLOP_IDS = new Set(["xiayishanbei", "zhikongshanbei", "haiwanshanbei", "riyuebei"]);
   const OCTOPUS_IDS = new Set(["zhenshao", "duanshao", "changshao", "lanhuanzhangyu"]);
@@ -264,7 +275,13 @@
     const sizeScale = computeSizeScale(avgLenCm);
     const layerStep = typeof st.layerStep === "number" && st.layerStep > 0 ? st.layerStep : 1.0;
 
-    const locomotion = classifyLocomotion(sp);
+    const liveOverrides = (_g && _g.YUCE_LOCOMOTION_OVERRIDES) || LOCOMOTION_OVERRIDES || {};
+    const ov = liveOverrides[id] || null;
+    let locomotion = classifyLocomotion(sp);
+    if (ov && ov.locomotion) {
+      if (LOCOMOTION[ov.locomotion]) locomotion = LOCOMOTION[ov.locomotion];
+      else if (VALID_LOCOMOTIONS.has(ov.locomotion)) locomotion = ov.locomotion;
+    }
     const isScallop = SCALLOP_IDS.has(id);
     const isBenthicOctopus = OCTOPUS_IDS.has(id);
     const isSoftCrawler = SOFT_CRAWLER_IDS.has(id);
@@ -443,7 +460,32 @@
         break;
     }
 
-    const sizeFactor = clamp(1.12 - (sizeScale - 0.8) * 0.22, 0.72, 1.18);
+    // 应用来自 locomotion-overrides.js 的精细覆盖（水层、速度、摆动幅度等）
+    if (ov) {
+      if (ov.waterLayer === "top" || ov.waterLayer === "mid" || ov.waterLayer === "bottom") {
+        waterLayer = ov.waterLayer;
+        if (ov.minYFrac == null && ov.maxYFrac == null) {
+          if (waterLayer === "top") { minYFrac = 0.14; maxYFrac = 0.42; }
+          else if (waterLayer === "mid") { minYFrac = 0.26; maxYFrac = 0.72; }
+          else { minYFrac = 0.66; maxYFrac = 0.89; }
+        }
+      }
+      if (typeof ov.minYFrac === "number") minYFrac = ov.minYFrac;
+      if (typeof ov.maxYFrac === "number") maxYFrac = ov.maxYFrac;
+      if (typeof ov.baseSpeed === "number") baseSpeed = ov.baseSpeed;
+      if (typeof ov.burstMult === "number") burstMult = ov.burstMult;
+      if (typeof ov.turnRate === "number") turnRate = ov.turnRate;
+      if (typeof ov.waveAmp === "number") waveAmp = ov.waveAmp;
+      if (typeof ov.waveFreq === "number") waveFreq = ov.waveFreq;
+      if (typeof ov.verticalWaveAmp === "number") verticalWaveAmp = ov.verticalWaveAmp;
+      if (typeof ov.wingAmp === "number") wingAmp = ov.wingAmp;
+      if (typeof ov.pectoralFreq === "number") pectoralFreq = ov.pectoralFreq;
+      if (typeof ov.schoolAffinity === "number") schoolAffinity = ov.schoolAffinity;
+      if (typeof ov.isBottomLocked === "boolean") isBottomLocked = ov.isBottomLocked;
+      if (typeof ov.locomotionLabel === "string") locomotionLabel = ov.locomotionLabel;
+    }
+
+        const sizeFactor = clamp(1.12 - (sizeScale - 0.8) * 0.22, 0.72, 1.18);
     if (waveFreq > 0) waveFreq = +(waveFreq * sizeFactor).toFixed(2);
     if (turnRate > 0) turnRate = +(turnRate * clamp(1.1 - (sizeScale - 0.9) * 0.25, 0.65, 1.2)).toFixed(2);
 

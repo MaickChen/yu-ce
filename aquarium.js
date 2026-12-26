@@ -4,9 +4,13 @@
   "use strict";
 
   const EngineMod = window.YuceSwimEngine;
-  const ALL_SPECIES = [].concat(window.YUCE_SPECIES || [], window.YUCE_SPECIES_EXTRA || []);
   const SPECIES_BY_ID = Object.create(null);
-  ALL_SPECIES.forEach((s) => { SPECIES_BY_ID[s.id] = s; });
+  const ALL_SPECIES = [];
+  [].concat(window.YUCE_SPECIES || [], window.YUCE_SPECIES_EXTRA || []).forEach((s) => {
+    if (!s || !s.id || SPECIES_BY_ID[s.id]) return;
+    SPECIES_BY_ID[s.id] = s;
+    ALL_SPECIES.push(s);
+  });
   const STACK_BY_ID = window.YUCE_STACK_BY_ID || Object.create(null);
 
   const canvas = document.getElementById("tank");
@@ -103,12 +107,36 @@
     const pad = 1;
     const cw = extX + pad * 2;
     const chH = extY + pad * 2;
-    const midY = (extY - 1) * 0.5;
+    const sliceArea = extX * extY;
 
-    const layers = new Array(L);
+    // 预构建 3D 实体网格，用于精确区分顶面高光、侧面背腹立体明暗与外部 1px 色调描边（仅入缸运行一次，每帧零开销）
+    const voxSolid = new Uint8Array(L * sliceArea);
     for (let z = 0; z < L; z++) {
       const sl = st.slices[z];
-      const shade = 0.88 + 0.18 * (z / Math.max(1, L - 1));
+      const zOff = z * sliceArea;
+      for (let y = 0; y < extY; y++) {
+        const row = sl[minY + y];
+        const yOff = zOff + y * extX;
+        for (let x = 0; x < extX; x++) {
+          const ch = row[minX + x];
+          if (ch !== "." && pal[ch]) voxSolid[yOff + x] = 1;
+        }
+      }
+    }
+    const isSolid = (x, y, z) => {
+      if (x < 0 || y < 0 || z < 0 || x >= extX || y >= extY || z >= L) return false;
+      return voxSolid[z * sliceArea + y * extX + x] === 1;
+    };
+
+    const layers = new Array(L);
+    const layerR = new Uint8Array(sliceArea);
+    const layerG = new Uint8Array(sliceArea);
+    const layerB = new Uint8Array(sliceArea);
+
+    for (let z = 0; z < L; z++) {
+      const sl = st.slices[z];
+      const zNorm = L > 1 ? z / (L - 1) : 1;
+      const zOff = z * sliceArea;
 
       const bodyC = document.createElement("canvas");
       bodyC.width = cw;
@@ -117,43 +145,85 @@
       const bImg = bctx.createImageData(cw, chH);
       const bd = bImg.data;
 
-      // 保留 100% 原始体素在完整切片内（绝不硬拆胸鳍导致漂浮碎像素）
-      const solidGrid = new Uint8Array(extX * extY);
+      let hasAny = false;
+      // 第 1 遍：写入 100% 原始体素 + 统一背腹立体明暗渐变（顶面柔和提亮，下层侧面微沉）
       for (let y = 0; y < extY; y++) {
         const row = sl[minY + y];
+        const yOff = y * extX;
         for (let x = 0; x < extX; x++) {
-          const cChar = row[minX + x];
-          const rgb = cChar !== "." ? pal[cChar] : null;
+          if (!voxSolid[zOff + yOff + x]) continue;
+          const rgb = pal[row[minX + x]];
           if (!rgb) continue;
-          solidGrid[y * extX + x] = 1;
+          hasAny = true;
+
+          const topExposed = z === L - 1 || !isSolid(x, y, z + 1);
+          const sideEdge =
+            !isSolid(x - 1, y, z) || !isSolid(x + 1, y, z) ||
+            !isSolid(x, y - 1, z) || !isSolid(x, y + 1, z);
+
+          // 顶面（背脊与朝上表面）略提亮，侧面按高度从腹到背柔和渐变
+          let shade = topExposed
+            ? (0.98 + 0.12 * zNorm)
+            : (0.80 + 0.15 * zNorm);
+          if (sideEdge && !topExposed) shade *= 0.95;
+
+          const r = Math.min(255, Math.round(rgb[0] * shade));
+          const g = Math.min(255, Math.round(rgb[1] * shade));
+          const b = Math.min(255, Math.round(rgb[2] * shade));
+
+          layerR[yOff + x] = rgb[0];
+          layerG[yOff + x] = rgb[1];
+          layerB[yOff + x] = rgb[2];
+
           const o = ((y + pad) * cw + (x + pad)) * 4;
-          bd[o] = Math.min(255, Math.round(rgb[0] * shade));
-          bd[o + 1] = Math.min(255, Math.round(rgb[1] * shade));
-          bd[o + 2] = Math.min(255, Math.round(rgb[2] * shade));
+          bd[o] = r;
+          bd[o + 1] = g;
+          bd[o + 2] = b;
           bd[o + 3] = 255;
         }
       }
 
-      for (let y = 0; y < extY; y++) {
-        for (let x = 0; x < extX; x++) {
-          if (!solidGrid[y * extX + x]) continue;
-          const isEdge =
-            x === 0 || x === extX - 1 || y === 0 || y === extY - 1 ||
-            !solidGrid[y * extX + (x - 1)] || !solidGrid[y * extX + (x + 1)] ||
-            !solidGrid[(y - 1) * extX + x] || !solidGrid[(y + 1) * extX + x];
-          if (isEdge) {
-            const o = ((y + pad) * cw + (x + pad)) * 4;
-            if (bd[o + 3] > 0) {
-              bd[o] = Math.round(bd[o] * 0.84);
-              bd[o + 1] = Math.round(bd[o + 1] * 0.84);
-              bd[o + 2] = Math.round(bd[o + 2] * 0.84);
+      if (!hasAny) {
+        layers[z] = null;
+        continue;
+      }
+
+      // 第 2 遍：给每层外部轮廓补上干净细腻的 1px 深色色调描边（邻近原色 × 0.38，与 sprite-stack.js 一致）
+      // 仅对 z-1 层也不为实体的外轮廓空位描边，既让全身/尾鳍/背鳍/胸鳍拥有利落轮廓，又不在光滑鱼背上留下同心黑圈
+      const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+      for (let oy = 0; oy < chH; oy++) {
+        const y = oy - pad;
+        for (let ox = 0; ox < cw; ox++) {
+          const x = ox - pad;
+          if (x >= 0 && x < extX && y >= 0 && y < extY && voxSolid[zOff + y * extX + x]) continue;
+          // 如果正下方一层已经是实体，跳过描边以免在背部斜坡产生台阶黑线
+          if (z > 0 && isSolid(x, y, z - 1)) continue;
+
+          let nr = 0, ng = 0, nb = 0, cnt = 0;
+          for (let d = 0; d < 4; d++) {
+            const nx = x + dirs[d][0];
+            const ny = y + dirs[d][1];
+            if (nx < 0 || ny < 0 || nx >= extX || ny >= extY) continue;
+            const idx = ny * extX + nx;
+            if (voxSolid[zOff + idx]) {
+              nr += layerR[idx];
+              ng += layerG[idx];
+              nb += layerB[idx];
+              cnt++;
             }
+          }
+          if (cnt > 0) {
+            const o = (oy * cw + ox) * 4;
+            bd[o] = Math.round((nr / cnt) * 0.38);
+            bd[o + 1] = Math.round((ng / cnt) * 0.38);
+            bd[o + 2] = Math.round((nb / cnt) * 0.38);
+            bd[o + 3] = 255;
           }
         }
       }
-      let hasAny = false;
-      for (let i = 0; i < solidGrid.length; i++) { if (solidGrid[i]) { hasAny = true; break; } }
-      if (hasAny) { bctx.putImageData(bImg, 0, 0); layers[z] = bodyC; } else { layers[z] = null; }
+
+      bctx.putImageData(bImg, 0, 0);
+      layers[z] = bodyC;
     }
 
     const vertSpan = L * layerStep;
@@ -490,8 +560,8 @@
     const stepY = layerStep * COS_P * pxScale * pulseY;
     // 严格按屏幕像素计算亚层密铺步数：确保相邻亚层在屏幕上重叠，薄鳍（1 体素厚）绝不透蓝底变百叶窗横线！
     const minSlicePx = Math.max(0.55, SIN_P * pxScale * pulseY);
-    const maxSubStepPx = Math.max(0.58, Math.min(0.88, minSlicePx * 0.78));
-    const subStamps = Math.max(2, Math.min(6, Math.ceil(stepY / maxSubStepPx)));
+    const maxSubStepPx = Math.max(0.68, Math.min(0.94, minSlicePx * 0.84));
+    const subStamps = Math.max(2, Math.min(5, Math.ceil(stepY / maxSubStepPx)));
 
     const cw = baked.cw;
     const ch = baked.ch;

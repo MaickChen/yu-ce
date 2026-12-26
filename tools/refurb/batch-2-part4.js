@@ -1,0 +1,212 @@
+// 鱼册 · 批次 2 精修分块 4/4（物种 83–107）
+"use strict";
+
+const { buildTeleost, buildRay } = require("./batch-2-builders");
+
+const META = {
+  haiji: { lenCm: [18, 30] },
+  yingyudiao: { lenCm: [25, 45] },
+  kongyao: { lenCm: [40, 70] },
+  chihong: { lenCm: [50, 90] },
+  sishishen: { lenCm: [40, 80] },
+  yanjingyu: { lenCm: [18, 28] },
+  huangqimamian: { lenCm: [22, 36] },
+  shazuan: { lenCm: [16, 26] },
+  goumuyu: { lenCm: [20, 36] },
+  yongyu2: { lenCm: [35, 65] },
+  hongniangyu: { lenCm: [24, 42] },
+  cichang: { lenCm: [18, 30] },
+  jiyu2: { lenCm: [22, 38] },
+  heimao: { lenCm: [28, 50] },
+  baimao: { lenCm: [28, 55] },
+  hezhenyu: { lenCm: [45, 90] },
+  choudu: { lenCm: [22, 38] },
+  hongmudayan: { lenCm: [22, 36] },
+  wuchang: { lenCm: [30, 50] },
+  jinchang: { lenCm: [30, 50] },
+  zhonghuamajiao: { lenCm: [80, 150] },
+  longzhanyu: { lenCm: [35, 65] },
+  shibang: { lenCm: [30, 55] },
+  hongweidiao: { lenCm: [18, 30] },
+  duanzuidiao: { lenCm: [28, 50] },
+};
+
+const LOCOMOTION = {
+  haiji: { locomotion: "FISH_CARANGIFORM", waterLayer: "mid" },
+  yingyudiao: { locomotion: "FISH_CARANGIFORM", waterLayer: "bottom" },
+  kongyao: { locomotion: "RAY_FLAP", waterLayer: "bottom" },
+  chihong: { locomotion: "RAY_FLAP", waterLayer: "bottom" },
+  sishishen: { locomotion: "FISH_CARANGIFORM", waterLayer: "mid" },
+  yanjingyu: { locomotion: "FISH_CARANGIFORM", waterLayer: "mid" },
+  huangqimamian: { locomotion: "RIGID_FIN_FISH", waterLayer: "mid" },
+  shazuan: { locomotion: "FISH_CARANGIFORM", waterLayer: "bottom" },
+  goumuyu: { locomotion: "FISH_CARANGIFORM", waterLayer: "bottom" },
+  yongyu2: { locomotion: "FISH_CARANGIFORM", waterLayer: "bottom" },
+  hongniangyu: { locomotion: "FISH_CARANGIFORM", waterLayer: "bottom" },
+  cichang: { locomotion: "FISH_CARANGIFORM", waterLayer: "mid" },
+  jiyu2: { locomotion: "FISH_CARANGIFORM", waterLayer: "mid" },
+  heimao: { locomotion: "FISH_CARANGIFORM", waterLayer: "mid" },
+  baimao: { locomotion: "FISH_CARANGIFORM", waterLayer: "mid" },
+  hezhenyu: { locomotion: "EEL_ANGUILIFORM", waterLayer: "top" },
+  choudu: { locomotion: "FISH_CARANGIFORM", waterLayer: "mid" },
+  hongmudayan: { locomotion: "FISH_CARANGIFORM", waterLayer: "mid" },
+  wuchang: { locomotion: "FISH_CARANGIFORM", waterLayer: "mid" },
+  jinchang: { locomotion: "FISH_CARANGIFORM", waterLayer: "mid" },
+  zhonghuamajiao: { locomotion: "FISH_FAST_CRUISE", waterLayer: "mid" },
+  longzhanyu: { locomotion: "FISH_CARANGIFORM", waterLayer: "mid" },
+  shibang: { locomotion: "FISH_CARANGIFORM", waterLayer: "mid" },
+  hongweidiao: { locomotion: "FISH_CARANGIFORM", waterLayer: "mid" },
+  duanzuidiao: { locomotion: "FISH_CARANGIFORM", waterLayer: "bottom" },
+};
+
+const SPECS = {
+  haiji: (m) => buildTeleost(m, {
+    width: 62, height: 18, layers: 26, profile: "bream",
+    back: "#56646e", mid: "#a6b2ba", belly: "#eaeeef",
+    dorsal: "continuous", tail: "forked", finBase: "#76848e", finTip: "#c2ccd2",
+  }),
+  yingyudiao: (m) => buildTeleost(m, {
+    width: 64, height: 22, layers: 26, profile: "bream",
+    back: "#5a6056", mid: "#a6aca2", belly: "#e6eae2",
+    dorsal: "continuous", tail: "forked", finBase: "#747a70", finTip: "#bcc2b8",
+    patterns: [{ type: "bars", count: 7, halfW: 1.0, z0Frac: -0.35, z1Frac: 0.95, slant: -0.35, color: "#363a34" }],
+  }),
+  kongyao: (m) => buildRay(m, {
+    width: 90, height: 62, layers: 16, layerStep: 0.45, isStingray: false,
+    back: "#847256", mid: "#aa9676", rim: "#c4b08e", spotDark: "#4e402c", spotLight: "#dfd2b4", seed: 105,
+  }),
+  chihong: (m) => buildRay(m, {
+    width: 92, height: 60, layers: 16, layerStep: 0.45, isStingray: true,
+    back: "#9e5c2c", mid: "#c47a3c", rim: "#e49c4c", spotDark: "#6a3a1a", spotLight: "#e8ba78", seed: 106,
+  }),
+  sishishen: (m) => buildTeleost(m, {
+    width: 64, height: 16, layers: 30, profile: "diamond", dorsalRoom: 7, ventralRoom: 4,
+    back: "#688296", mid: "#c6d6e0", belly: "#f2f7fa",
+    dorsal: "filament", tail: "deepFork", tailLen: 15, finBase: "#92aac0", finTip: "#dceaf4",
+  }),
+  yanjingyu: (m) => buildTeleost(m, {
+    width: 62, height: 16, layers: 29, profile: "hatchet",
+    back: "#3a5c7c", mid: "#a6bed0", belly: "#eef5fa",
+    dorsal: "continuous", tail: "deepFork", tailLen: 14, finBase: "#6888a4", finTip: "#c4d8e8",
+    patterns: [{ type: "spots", u0: 0.2, u1: 0.78, z0Frac: 0.15, z1Frac: 0.75, color: "#223c58", density: 0.16, seed: 108 }],
+  }),
+  huangqimamian: (m) => buildTeleost(m, {
+    width: 62, height: 16, layers: 28, profile: "filefish", hasPelvic: false, dorsalRoom: 6,
+    back: "#5e5c4c", mid: "#96927c", belly: "#d8d4be",
+    dorsal: "triggerSpine", tail: "rounded",
+    finBase: "#d6ae2c", finTip: "#f6dc66", tailBase: "#c49c28", tailTip: "#eed25c", analBase: "#d6ae2c", analTip: "#f6dc66",
+  }),
+  shazuan: (m) => buildTeleost(m, {
+    width: 70, height: 16, layers: 16, profile: "slender",
+    back: "#9e967c", mid: "#d2cbb4", belly: "#f2efe4",
+    dorsal: "split", tail: "forked", finBase: "#b6ae94", finTip: "#e2dcc6",
+  }),
+  goumuyu: (m) => buildTeleost(m, {
+    width: 70, height: 20, layers: 19, profile: "slender",
+    back: "#6c5e44", mid: "#a69676", belly: "#e0d6be",
+    dorsal: "split", tail: "forked", finBase: "#867658", finTip: "#c4b698",
+    patterns: [{ type: "bars", count: 7, halfW: 1.2, z0Frac: -0.1, z1Frac: 0.9, color: "#483e2a" }],
+  }),
+  yongyu2: (m) => buildTeleost(m, {
+    width: 74, height: 24, layers: 17, profile: "slender", flatBody: true,
+    back: "#685840", mid: "#9e8c6e", belly: "#dcd2bc",
+    dorsal: "split", tail: "truncate", finBase: "#7c6c52", finTip: "#baa88a",
+    patterns: [{ type: "bars", count: 6, halfW: 1.6, z0Frac: -0.1, z1Frac: 0.9, color: "#3e3222" }],
+  }),
+  hongniangyu: (m) => buildTeleost(m, {
+    width: 68, height: 42, layers: 20, profile: "fusiform", maxHalfY: 5.0,
+    back: "#b83c2c", mid: "#dc644e", belly: "#f4cec2",
+    dorsal: "split", tail: "truncate",
+    pectoral: "wing", wingSpan: 13, wingLen: 15,
+    pecBase: "#248668", pecTip: "#58cca6", finBase: "#c84e3c", finTip: "#ec9282",
+  }),
+  cichang: (m) => buildTeleost(m, {
+    width: 60, height: 20, layers: 26, profile: "diamond",
+    back: "#546674", mid: "#a8b8c2", belly: "#eaf0f4",
+    dorsal: "continuous", tail: "forked", finBase: "#768896", finTip: "#c0ced6",
+  }),
+  jiyu2: (m) => buildTeleost(m, {
+    width: 64, height: 22, layers: 26, profile: "bream",
+    back: "#6c6c46", mid: "#b0ae7c", belly: "#e8e6c8",
+    dorsal: "continuous", tail: "forked", finBase: "#a8a052", finTip: "#ded686",
+    patterns: [
+      { type: "stripe", u0: 0.1, u1: 0.84, zFrac: 0.42, color: "#4c4a2c" },
+      { type: "stripe", u0: 0.1, u1: 0.84, zFrac: 0.12, color: "#4c4a2c" },
+      { type: "stripe", u0: 0.14, u1: 0.8, zFrac: -0.18, color: "#5c5a38" },
+    ],
+  }),
+  heimao: (m) => buildTeleost(m, {
+    width: 62, height: 22, layers: 26, profile: "bream",
+    back: "#2e363c", mid: "#5c666e", belly: "#a8b2ba",
+    dorsal: "continuous", tail: "forked", finBase: "#3c444c", finTip: "#78828a",
+  }),
+  baimao: (m) => buildTeleost(m, {
+    width: 64, height: 22, layers: 26, profile: "bream",
+    back: "#4c5c66", mid: "#96a6b0", belly: "#e2eaee",
+    dorsal: "continuous", tail: "forked", finBase: "#687882", finTip: "#b0bec6",
+  }),
+  hezhenyu: (m) => buildTeleost(m, {
+    width: 88, height: 16, layers: 15, profile: "slender", beakLen: 10, peduncleH: 0.2,
+    back: "#286472", mid: "#88b6c2", belly: "#eef6f8",
+    dorsal: "posterior", tail: "forked", tailLen: 12, finBase: "#488492", finTip: "#a8d2dc",
+  }),
+  choudu: (m) => buildTeleost(m, {
+    width: 60, height: 20, layers: 26, profile: "bream",
+    back: "#3a4c56", mid: "#6c808c", belly: "#c2d0d8",
+    dorsal: "continuous", tail: "forked", finBase: "#546874", finTip: "#9ab0bc",
+    patterns: [{ type: "spots", u0: 0.1, u1: 0.86, z0Frac: -0.45, z1Frac: 0.85, color: "#ecc03e", density: 0.18, seed: 119 }],
+  }),
+  hongmudayan: (m) => buildTeleost(m, {
+    width: 62, height: 22, layers: 26, profile: "bream",
+    back: "#b42228", mid: "#dc4248", belly: "#f2969a",
+    dorsal: "continuous", tail: "truncate", finBase: "#c42c32", finTip: "#ec6e72",
+    irisHex: "#ff4c4c", eyeSize: 2,
+  }),
+  wuchang: (m) => buildTeleost(m, {
+    width: 62, height: 16, layers: 28, profile: "diamond", hasPelvic: false,
+    back: "#24282e", mid: "#4c525a", belly: "#8e949c",
+    dorsal: "falcate", tail: "deepFork", tailLen: 15, pectoral: "sickle",
+    finBase: "#2e343c", finTip: "#68707a",
+  }),
+  jinchang: (m) => buildTeleost(m, {
+    width: 62, height: 16, layers: 28, profile: "diamond",
+    back: "#506c82", mid: "#bcc8d0", belly: "#f4d862",
+    dorsal: "falcate", dorsalRoom: 5, ventralRoom: 4, tail: "deepFork", tailLen: 15, pectoral: "sickle",
+    finBase: "#d8a828", finTip: "#f8dc62", analBase: "#d8a828", analTip: "#f8dc62",
+    tailBase: "#d4a428", tailTip: "#f6da60",
+  }),
+  zhonghuamajiao: (m) => buildTeleost(m, {
+    width: 78, height: 20, layers: 21, profile: "torpedo", peduncleH: 0.16,
+    back: "#264662", mid: "#84a4ba", belly: "#eaf2f6",
+    dorsal: "split", finlets: true, tail: "deepFork", tailLen: 16,
+    finBase: "#42627c", finTip: "#a4bed0",
+    patterns: [{ type: "blotches", count: 14, radius: 1.4, z0Frac: -0.1, z1Frac: 0.55, color: "#22384e", seed: 123 }],
+  }),
+  longzhanyu: (m) => buildTeleost(m, {
+    width: 66, height: 22, layers: 26, profile: "bream",
+    back: "#5e6e66", mid: "#9eb0a6", belly: "#e2ece6",
+    dorsal: "continuous", tail: "forked",
+    finBase: "#c44c3c", finTip: "#ea8878", tailBase: "#c44c3c", tailTip: "#ea8878",
+  }),
+  shibang: (m) => buildTeleost(m, {
+    width: 64, height: 22, layers: 27, profile: "bream",
+    back: "#68727a", mid: "#c4ccd2", belly: "#eef2f4",
+    dorsal: "continuous", tail: "truncate", finBase: "#7a848c", finTip: "#c6ced4",
+    patterns: [{ type: "bars", count: 7, u0: 0.08, u1: 0.88, halfW: 1.35, z0Frac: -0.85, z1Frac: 0.95, color: "#1c2026" }],
+  }),
+  hongweidiao: (m) => buildTeleost(m, {
+    width: 66, height: 18, layers: 20, profile: "fusiform",
+    back: "#266094", mid: "#4ca0cc", belly: "#e6f0f6",
+    dorsal: "continuous", tail: "deepFork",
+    finBase: "#c83c3c", finTip: "#f07c7c", tailBase: "#c83c3c", tailTip: "#f07c7c",
+    patterns: [{ type: "stripe", u0: 0.08, u1: 0.84, zFrac: 0.08, halfH: 1, color: "#f2d248" }],
+  }),
+  duanzuidiao: (m) => buildTeleost(m, {
+    width: 64, height: 24, layers: 26, profile: "grouper",
+    back: "#783c26", mid: "#b06444", belly: "#e2b89e",
+    dorsal: "continuous", tail: "rounded", finBase: "#8e4a30", finTip: "#ce8868",
+    patterns: [{ type: "bars", count: 6, halfW: 1.3, z0Frac: -0.25, z1Frac: 0.9, color: "#421e12" }],
+  }),
+};
+
+module.exports = { META, LOCOMOTION, SPECS };
