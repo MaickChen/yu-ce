@@ -98,7 +98,8 @@
     const q = bookQuery.trim().toLowerCase();
     const list = SPECIES.map((s, i) => ({ s, i })).filter(({ s }) => {
       if (groupFilter !== "all" && (s.group || "鱼类") !== groupFilter) return false;
-      if (regionFilter !== "all" && (s.region || "china") !== regionFilter) return false;
+      if (regionFilter === "conservation") { if (!s.conservation) return false; }
+      else if (regionFilter !== "all" && (s.region || "china") !== regionFilter) return false;
       if (q && !s.name.toLowerCase().includes(q) && !s.id.toLowerCase().includes(q)) return false;
       if (filter === "lit") return lit.has(s.id);
       if (filter === "missing") return !lit.has(s.id);
@@ -117,7 +118,7 @@
       const regTag = s.region === "global" ? "全球" : "国内";
       return '<button class="slot ' + (on ? "lit" : "locked") + (freshId === s.id ? " fresh" : "") + '" data-id="' + s.id + '">' +
         '<span class="no">' + String(i + 1).padStart(3, "0") + "</span>" +
-        (on ? '<span class="stamp">获</span>' : "") +
+        (on ? '<span class="stamp">获</span>' : (s.conservation ? '<span class="cons-dot">科普</span>' : "")) +
         '<div class="art" data-sid="' + s.id + '" data-lit="' + (on ? "1" : "0") + '"' + (eager ? ' data-done="1">' + SVG(s.id, on) : '>') + "</div>" +
         '<div class="nm">' + s.name + "</div>" +
         '<div class="sub">' + (on ? "已记录 " + counts[s.id] + " 次" : regTag + " · " + s.water) + "</div>" +
@@ -144,6 +145,7 @@
     $("detailSheet").innerHTML =
       '<div class="art" id="detailArt">' + (stObj ? '<canvas class="detail-canvas" id="detailCanvas" width="320" height="220"></canvas><div class="spin-tip">左右拖动旋转 · ' + stObj.layers + ' 层切片（' + stObj.width + '×' + stObj.height + '）</div>' : SVG(id, on)) + "</div>" +
       '<h2 style="text-align:center">' + s.name + "</h2>" +
+      (s.conservation ? '<div style="text-align:center"><span class="badge-cons">科普观赏 · 保护物种（非垂钓渔获）</span></div>' : "") +
       "<dl>" +
       "<dt>状态</dt><dd>" + (on ? "已点亮" : "未点亮，还差这一条") + "</dd>" +
       "<dt>大类</dt><dd>" + (s.group || "鱼类") + " · " + (s.region === "global" ? "全球" : "国内") + "</dd>" +
@@ -279,7 +281,7 @@
     $("samplesBox").hidden = true;
     const cands = candidates(info.color, info.sig);
     $("cands").innerHTML = cands.map((s) =>
-      '<button class="cand" data-id="' + s.id + '"><span class="art">' + SVG(s.id, true) + '</span><span><span class="t">' + s.name + '</span><br><span class="s">' + s.water + "</span></span></button>"
+      '<button class="cand" data-id="' + s.id + '"><span class="art">' + SVG(s.id, true) + '</span><span><span class="t">' + s.name + '</span><br><span class="s">' + (s.conservation ? "科普保护 · " : "") + s.water + "</span></span></button>"
     ).join("");
     $("allPick").hidden = true;
     $("btnMore").textContent = "改选其他鱼种";
@@ -335,7 +337,7 @@
     const s = byId[chosen];
     freshId = wasLit ? null : chosen;
     $("confirmBox").hidden = true;
-    $("resultTag").textContent = wasLit ? "再记一条" : "新点亮";
+    $("resultTag").textContent = s.conservation ? "科普观赏 · 保护物种" : (wasLit ? "再记一条" : "新点亮");
     $("resultArt").innerHTML = SVG(chosen, true);
     $("resultName").textContent = s.name;
     const lit = litSet().size;

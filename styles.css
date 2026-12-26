@@ -241,3 +241,27 @@ img.fish-svg, .stack-art, .detail-canvas {
   outline: none;
 }
 .book-search:focus { border-color: var(--red); }
+
+.badge-cons {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 600;
+  color: #165e4c;
+  background: #def4ec;
+  border: 1px solid #88ccb8;
+  border-radius: 6px;
+  padding: 2px 7px;
+  margin: 4px auto 6px;
+}
+.slot .cons-dot {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  font-size: 10px;
+  line-height: 1;
+  padding: 2px 4px;
+  border-radius: 4px;
+  background: #def4ec;
+  color: #165e4c;
+  border: 1px solid #88ccb8;
+}

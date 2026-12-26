@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>鱼册 · 380种像素堆叠预览</title>
+<title>鱼册 · 500种像素堆叠预览</title>
 <style>
   :root { --bg:#f4f0e6; --ink:#243036; --muted:#5d6a6e; --card:#fffdf8; --line:#d9d1c1; --accent:#2f5d62; --red:#b23a2e; }
   * { box-sizing: border-box; }
@@ -51,8 +51,8 @@
 <body>
 <header>
   <div>
-    <h1>鱼册 · 380种像素堆叠预览</h1>
-    <div class="sub">Sprite Stacking：鱼类 300 种 + 非鱼类海洋生物 80 种（头足 12 / 虾蟹 28 / 贝螺 26 / 其它海洋 14）= 共 380 种，每种 15–30 层水平像素切片自下而上叠加。拖动卡片可任意角度旋转，点击可调层数与查看逐层切片。</div>
+    <h1>鱼册 · 500种像素堆叠预览</h1>
+    <div class="sub">Sprite Stacking 全水生图鉴 500 种：鱼类 300 / 珊瑚礁 40 / 深海奇观 30 / 海兽海龟 30 / 虾蟹 34 / 贝螺 32 / 其它海洋 14 / 头足 12 / 龟鳖两栖 8，每种 15–30 层水平像素切片自下而上叠加。拖动卡片可任意角度旋转，点击查看逐层切片。</div>
   </div>
   <a class="back-link" href="./">← 返回鱼册主站</a>
 </header>
@@ -67,17 +67,22 @@
 </div>
 
 <div class="filters" id="groupBar">
-  <button class="on" data-grp="all">全部 380</button>
+  <button class="on" data-grp="all">全部 500</button>
   <button data-grp="鱼类">鱼类 300</button>
+  <button data-grp="珊瑚礁">珊瑚礁 40</button>
+  <button data-grp="深海奇观">深海奇观 30</button>
+  <button data-grp="海兽海龟">海兽海龟 30</button>
   <button data-grp="头足">头足 12</button>
-  <button data-grp="虾蟹">虾蟹 28</button>
-  <button data-grp="贝螺">贝螺 26</button>
+  <button data-grp="虾蟹">虾蟹 34</button>
+  <button data-grp="贝螺">贝螺 32</button>
   <button data-grp="其它海洋">其它海洋 14</button>
+  <button data-grp="龟鳖两栖">龟鳖两栖 8</button>
 </div>
 <div class="filters" id="regionBar">
-  <button class="on" data-reg="all">全部区域 (380)</button>
-  <button data-reg="china">国内 (268)</button>
-  <button data-reg="global">全球 (112)</button>
+  <button class="on" data-reg="all">全部区域 (500)</button>
+  <button data-reg="china">国内 (294)</button>
+  <button data-reg="global">全球 (206)</button>
+  <button data-reg="conservation">科普保护 (33)</button>
 </div>
 <div class="filters" id="filters">
   <button class="on" data-cat="全部">全部水域</button>
@@ -85,7 +90,7 @@
   <button data-cat="河口">河口</button>
   <button data-cat="近海">近海</button>
   <button data-cat="远海">远海</button>
-  <span class="count-note" id="countNote">显示 380 / 380 种</span>
+  <span class="count-note" id="countNote">显示 500 / 500 种</span>
 </div>
 
 <div class="grid" id="grid"></div>
@@ -125,7 +130,7 @@
 (function () {
   const Stack = window.YuceStack;
   const stacks = window.YUCE_STACKS || [];
-  const FLAT_IDS = new Set(["bimu","yaping","gaoyandie","duobaoyu","banhuasheta","ankang","taipingyangdabimu","ouzhoubimu","daxiyangbimu","ouzhoudie","kongyao","chihong","baowenyao","sanyousuozi","huaxie","sandianxie","qingxie","dazhaxie","mianbaoxie","diwangxie","xuexie","zhenbaoxie","shitouxie","xuxie","jijuxie","zhaochao","zhenshao","duanshao","changshao","lanhuanzhangyu","baoyu","shenghao","xiayishanbei","zhikongshanbei","haiwanshanbei","huage","wenge","qingge","baige","maohan","xuehan","ziyibei","feicuiyibei","riyuebei","niaoge","tianedan","haiguazi","mafenhaidan","zihaidan","guangjihaidan","haixing","lanhaiyan","haibinggan"]);
+  const FLAT_IDS = new Set(["bimu","yaping","gaoyandie","duobaoyu","banhuasheta","ankang","taipingyangdabimu","ouzhoubimu","daxiyangbimu","ouzhoudie","kongyao","chihong","baowenyao","sanyousuozi","huaxie","sandianxie","qingxie","dazhaxie","mianbaoxie","diwangxie","xuexie","zhenbaoxie","shitouxie","xuxie","jijuxie","zhaochao","zhenshao","duanshao","changshao","lanhuanzhangyu","baoyu","shenghao","xiayishanbei","zhikongshanbei","haiwanshanbei","huage","wenge","qingge","baige","maohan","xuehan","ziyibei","feicuiyibei","riyuebei","niaoge","tianedan","haiguazi","mafenhaidan","zihaidan","guangjihaidan","haixing","lanhaiyan","haibinggan","huaxixie","hebang","beijiaobang","hexian","gaojiaoxie","xuerenxie","zhonghuabie","caogui","baxigui","lvhaigui","daimao","lengpigui","honghaigui","niuwa","qingwa","chanchu","dawangjuzuchong"]);
   let autoSpin = true, globalSil = false, globalPitch = 30, grp = "all", cat = "全部", reg = "all", query = "";
   const cards = [];
   const visibleSet = new Set();
@@ -150,7 +155,8 @@
     const q = query.trim().toLowerCase();
     const list = stacks.filter((st) => {
       if (grp !== "all" && (st.group || "鱼类") !== grp) return false;
-      if (reg !== "all" && (st.region || "china") !== reg) return false;
+      if (reg === "conservation") { if (!st.conservation) return false; }
+      else if (reg !== "all" && (st.region || "china") !== reg) return false;
       if (cat !== "全部" && st.category !== cat) return false;
       if (q && !st.name.toLowerCase().includes(q) && !st.id.toLowerCase().includes(q)) return false;
       return true;
@@ -166,7 +172,7 @@
       const h2 = document.createElement("h2"); h2.textContent = st.name; el.appendChild(h2);
       const meta = document.createElement("div");
       meta.className = "meta";
-      meta.textContent = (st.group || "鱼类") + " · " + (st.region === "global" ? "全球" : "国内") + " · " + st.category + " · " + st.layers + " 层";
+      meta.textContent = (st.conservation ? "科普保护 · " : "") + (st.group || "鱼类") + " · " + st.category + " · " + st.layers + " 层";
       el.appendChild(meta);
       const hint = document.createElement("div");
       hint.className = "hint";
