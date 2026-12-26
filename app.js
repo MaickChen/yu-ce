@@ -81,6 +81,7 @@
 
   // ---------- 图鉴 ----------
   let filter = "all";
+  let groupFilter = "all";
   let regionFilter = "all";
   let bookQuery = "";
   let freshId = null;
@@ -96,6 +97,7 @@
     state.catches.forEach((c) => { counts[c.speciesId] = (counts[c.speciesId] || 0) + 1; });
     const q = bookQuery.trim().toLowerCase();
     const list = SPECIES.map((s, i) => ({ s, i })).filter(({ s }) => {
+      if (groupFilter !== "all" && (s.group || "鱼类") !== groupFilter) return false;
       if (regionFilter !== "all" && (s.region || "china") !== regionFilter) return false;
       if (q && !s.name.toLowerCase().includes(q) && !s.id.toLowerCase().includes(q)) return false;
       if (filter === "lit") return lit.has(s.id);
@@ -144,6 +146,7 @@
       '<h2 style="text-align:center">' + s.name + "</h2>" +
       "<dl>" +
       "<dt>状态</dt><dd>" + (on ? "已点亮" : "未点亮，还差这一条") + "</dd>" +
+      "<dt>大类</dt><dd>" + (s.group || "鱼类") + " · " + (s.region === "global" ? "全球" : "国内") + "</dd>" +
       (on ? "<dt>水域</dt><dd>" + s.water + "</dd><dt>特征</dt><dd>" + esc(s.hint) + "</dd>" : "<dt>水域</dt><dd>" + s.water + "</dd><dt>线索</dt><dd>" + esc(s.hint) + "</dd>") +
       "<dt>常见体长</dt><dd>" + s.len[0] + "–" + s.len[1] + " 厘米</dd>" +
       "<dt>常见体重</dt><dd>" + fmtJin(s.jin[0]) + "–" + fmtJin(s.jin[1]) + " 斤</dd>" +
@@ -157,7 +160,7 @@
     if (b) b.onclick = () => { $("detailMask").hidden = true; showTab("shoot"); };
     const cv = $("detailCanvas");
     if (cv && stObj && window.YuceStack) {
-      const isFlat = ["bimu","yaping","gaoyandie","duobaoyu","banhuasheta","ankang","taipingyangdabimu","ouzhoubimu","daxiyangbimu","ouzhoudie","kongyao","chihong","baowenyao"].includes(id);
+      const isFlat = !!(window.YUCE_TOP_PITCH_IDS && window.YUCE_TOP_PITCH_IDS[id]);
       let yaw = isFlat ? 26 : 22, pitch = isFlat ? 44 : 28, drag = false, lx = 0;
       const draw = () => window.YuceStack.drawFramed(cv, stObj, { yaw, pitch, silhouette: !on });
       draw();
@@ -236,7 +239,9 @@
 
   // 每种鱼的代表色（用于按颜色排参考候选，不是识别）
   function speciesHue(s) {
-    const hex = s.colors.mid.replace("#", "");
+    const st = window.YUCE_STACK_BY_ID && window.YUCE_STACK_BY_ID[s.id];
+    const rawHex = (s.colors && s.colors.mid) || (st && st.palette && (st.palette.M || st.palette.m || st.palette.L || st.palette.B)) || "#8fa0a8";
+    const hex = rawHex.replace("#", "");
     return rgb2hsl(parseInt(hex.slice(0, 2), 16), parseInt(hex.slice(2, 4), 16), parseInt(hex.slice(4, 6), 16));
   }
 
@@ -399,6 +404,12 @@
   $("btnSave").onclick = saveCatch;
   $("btnAgain").onclick = () => { resetShoot(); window.scrollTo(0, 0); };
   $("btnToBook").onclick = () => { showTab("book"); resetShoot(); };
+  if ($("groupFilters")) $("groupFilters").addEventListener("click", (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    groupFilter = b.dataset.group;
+    document.querySelectorAll("#groupFilters button").forEach((x) => x.classList.toggle("on", x === b));
+    renderBook();
+  });
   if ($("regionFilters")) $("regionFilters").addEventListener("click", (e) => {
     const b = e.target.closest("button"); if (!b) return;
     regionFilter = b.dataset.region;

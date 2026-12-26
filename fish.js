@@ -572,7 +572,7 @@
     return '<svg class="fish-svg ' + cls + '" viewBox="0 0 ' + W + " " + H + '" shape-rendering="crispEdges" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="' + label + '">' + rects + "</svg>";
   }
 
-  const FLAT_IDS = { bimu: 1, yaping: 1, gaoyandie: 1, duobaoyu: 1, banhuasheta: 1, ankang: 1, taipingyangdabimu: 1, ouzhoubimu: 1, daxiyangbimu: 1, ouzhoudie: 1, kongyao: 1, chihong: 1, baowenyao: 1 };
+  const FLAT_IDS = Object.fromEntries(["bimu","yaping","gaoyandie","duobaoyu","banhuasheta","ankang","taipingyangdabimu","ouzhoubimu","daxiyangbimu","ouzhoudie","kongyao","chihong","baowenyao","sanyousuozi","huaxie","sandianxie","qingxie","dazhaxie","mianbaoxie","diwangxie","xuexie","zhenbaoxie","shitouxie","xuxie","jijuxie","zhaochao","zhenshao","duanshao","changshao","lanhuanzhangyu","baoyu","shenghao","xiayishanbei","zhikongshanbei","haiwanshanbei","huage","wenge","qingge","baige","maohan","xuehan","ziyibei","feicuiyibei","riyuebei","niaoge","tianedan","haiguazi","mafenhaidan","zihaidan","guangjihaidan","haixing","lanhaiyan","haibinggan"].map((id) => [id, 1]));
   let offCanvas = null;
   function stackImg(sp, lit) {
     const Stack = window.YuceStack;
@@ -897,12 +897,13 @@
   add({ id: "haiman", name: "海鳗", water: "近海", len: [50, 110], jin: [1, 6], hint: "细长如蛇，口大有尖牙，背鳍连到尾部",
     form: "conger", colors: P.conger });
 
-  SPECIES.forEach((s) => { if (!s.region) s.region = "china"; });
+  SPECIES.forEach((s) => { if (!s.region) s.region = "china"; if (!s.group) s.group = "鱼类"; });
   if (typeof window !== "undefined" && Array.isArray(window.YUCE_SPECIES_EXTRA)) {
     window.YUCE_SPECIES_EXTRA.forEach((s) => SPECIES.push(s));
   }
   const BY = Object.fromEntries(SPECIES.map((s) => [s.id, s]));
   window.YUCE_SPECIES = SPECIES;
+  window.YUCE_TOP_PITCH_IDS = FLAT_IDS;
   window.yuceFishSVG = svg;
   window.yuceSampleSVG = sampleSVG;
   window.yucePixelGrid = render;

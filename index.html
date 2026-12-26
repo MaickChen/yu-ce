@@ -22,7 +22,7 @@
 
   <section class="progress" aria-live="polite">
     <div class="row">
-      <div class="big">已点亮 <b id="litCount">0</b> / <span id="totalCount">300</span></div>
+      <div class="big">已点亮 <b id="litCount">0</b> / <span id="totalCount">380</span></div>
       <div class="pct" id="pctText">0%</div>
     </div>
     <div class="bar"><i id="barFill" style="width:0%"></i></div>
@@ -77,11 +77,19 @@
 
     <!-- 图鉴 -->
     <section class="view" id="view-book" hidden>
+      <div class="filters group-filters" id="groupFilters">
+        <button class="chip on" data-group="all">全部 380</button>
+        <button class="chip" data-group="鱼类">鱼类 300</button>
+        <button class="chip" data-group="头足">头足 12</button>
+        <button class="chip" data-group="虾蟹">虾蟹 28</button>
+        <button class="chip" data-group="贝螺">贝螺 26</button>
+        <button class="chip" data-group="其它海洋">其它海洋 14</button>
+      </div>
       <div class="filters region-filters" id="regionFilters">
-        <button class="chip on" data-region="all">全部 300</button>
-        <button class="chip" data-region="china">国内 200</button>
-        <button class="chip" data-region="global">全球 100</button>
-        <input class="book-search" id="bookSearch" type="search" placeholder="搜鱼名…">
+        <button class="chip on" data-region="all">全部区域</button>
+        <button class="chip" data-region="china">国内 268</button>
+        <button class="chip" data-region="global">全球 112</button>
+        <input class="book-search" id="bookSearch" type="search" placeholder="搜名称…">
       </div>
       <div class="filters" id="filters">
         <button class="chip on" data-filter="all">全部</button>
@@ -124,7 +132,7 @@
     <p>鱼册不需要登录，也不收费。记录只保存在当前浏览器，清除浏览器数据后会丢失。</p>
     <p id="settingsStat"></p>
     <div class="actions">
-      <a class="btn ghost" href="stack-preview.html" style="text-decoration:none;text-align:center">300种堆叠预览</a>
+      <a class="btn ghost" href="stack-preview.html" style="text-decoration:none;text-align:center">380种堆叠预览</a>
       <button class="btn ghost" id="btnCloseSettings">关闭</button>
       <button class="btn danger" id="btnClear">清空本机记录</button>
     </div>
