@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>鱼册 · 500种像素堆叠生态浴缸</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='10' fill='%232f5d62'/><text x='32' y='44' font-size='38' text-anchor='middle' fill='%23eefaff' font-family='serif'>鱼</text></svg>">
+  <link rel="stylesheet" href="aquarium.css">
+</head>
+<body>
+  <canvas id="tank" aria-label="鱼册500种像素堆叠生态浴缸"></canvas>
+
+  <div class="hud-badge">
+    <span class="title">鱼册 · 生态浴缸</span>
+    <span class="pill" id="fishCountBadge">12 条鱼</span>
+    <span class="pill" id="fpsVal">60 FPS</span>
+  </div>
+
+  <div class="hud-controls">
+    <div class="ctrl-bar" id="ctrlBar">
+      <button class="ctrl-btn primary" id="btnShuffle">换一批鱼</button>
+
+      <div class="search-wrap ctrl-collapsible">
+        <input type="search" id="speciesSearch" placeholder="指定鱼种加入 (500种)…" autocomplete="off">
+        <div class="search-dropdown" id="searchDropdown"></div>
+      </div>
+
+      <label class="ctrl-slider ctrl-collapsible">
+        鱼数
+        <input type="range" id="rngCount" min="5" max="25" step="1" value="12">
+        <b id="valCount">12</b>
+      </label>
+
+      <label class="ctrl-slider ctrl-collapsible">
+        游速
+        <input type="range" id="rngSpeed" min="0.3" max="2.5" step="0.1" value="1.0">
+        <b id="valSpeed">1.0×</b>
+      </label>
+
+      <a class="ctrl-link ctrl-collapsible" href="index.html">图鉴主页</a>
+      <a class="ctrl-link ctrl-collapsible" href="stack-preview.html">切片预览</a>
+      <button class="ctrl-btn" id="btnToggleCtrl">收起</button>
+    </div>
+  </div>
+
+  <div class="fish-card" id="fishCard" role="dialog" aria-label="鱼种信息">
+    <div class="fish-card-head">
+      <span class="fish-card-name" id="cardName"></span>
+      <button class="fish-card-close" id="btnCardClose" aria-label="关闭">×</button>
+    </div>
+    <div class="fish-card-tags" id="cardTags"></div>
+    <div class="fish-card-meta" id="cardMeta"></div>
+    <div class="fish-card-actions">
+      <button id="btnAddSame">+ 再放一条同种（看聚群）</button>
+    </div>
+  </div>
+
+  <div class="hint-toast">点击任意一条鱼查看名字与游动状态 · 搜索可指定加入 500 种水生生物</div>
+
+  <script src="fish.js"></script>
+  <script src="species-extra.js"></script>
+  <script src="stack-data.js"></script>
+  <script src="swim-engine.js"></script>
+  <script src="aquarium.js"></script>
+</body>
+</html>

@@ -1,0 +1,336 @@
+* { box-sizing: border-box; }
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #2b6e97;
+  font-family: "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", system-ui, sans-serif;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+#tank {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  display: block;
+  cursor: pointer;
+}
+
+/* 顶部左侧状态徽章 */
+.hud-badge {
+  position: fixed;
+  top: 14px;
+  left: 16px;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: rgba(12, 36, 54, 0.42);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  color: #f0fbff;
+  font-size: 13px;
+  box-shadow: 0 6px 20px rgba(7, 29, 46, 0.22);
+}
+
+.hud-badge .title {
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  font-size: 14px;
+}
+
+.hud-badge .pill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+}
+
+/* 右上角悬浮控制栏 */
+.hud-controls {
+  position: fixed;
+  top: 14px;
+  right: 16px;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  max-width: calc(100vw - 32px);
+}
+
+.ctrl-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 16px;
+  background: rgba(12, 36, 54, 0.48);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  color: #eefaff;
+  font-size: 12px;
+  box-shadow: 0 8px 24px rgba(7, 29, 46, 0.26);
+}
+
+.ctrl-bar.collapsed .ctrl-collapsible {
+  display: none;
+}
+
+.ctrl-btn, .ctrl-link {
+  appearance: none;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+  border-radius: 999px;
+  padding: 5px 12px;
+  font-size: 12px;
+  cursor: pointer;
+  text-decoration: none;
+  transition: background 0.15s ease, transform 0.1s ease;
+  white-space: nowrap;
+}
+
+.ctrl-btn:hover, .ctrl-link:hover {
+  background: rgba(255, 255, 255, 0.26);
+}
+
+.ctrl-btn:active {
+  transform: scale(0.97);
+}
+
+.ctrl-btn.primary {
+  background: rgba(45, 168, 200, 0.78);
+  border-color: rgba(180, 240, 255, 0.55);
+  font-weight: 600;
+}
+
+.ctrl-btn.primary:hover {
+  background: rgba(58, 186, 218, 0.92);
+}
+
+.ctrl-slider {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.16);
+  white-space: nowrap;
+}
+
+.ctrl-slider input[type="range"] {
+  width: 72px;
+  accent-color: #6ce0ff;
+  cursor: pointer;
+}
+
+.ctrl-slider b {
+  min-width: 28px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: #b7f1ff;
+}
+
+/* 搜索指定鱼种加入 */
+.search-wrap {
+  position: relative;
+}
+
+.search-wrap input {
+  width: 150px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  background: rgba(8, 26, 40, 0.55);
+  color: #fff;
+  font-size: 12px;
+  outline: none;
+}
+
+.search-wrap input::placeholder {
+  color: rgba(215, 242, 255, 0.68);
+}
+
+.search-wrap input:focus {
+  border-color: #7ee6ff;
+  background: rgba(8, 26, 40, 0.78);
+}
+
+.search-dropdown {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  width: 260px;
+  max-height: 280px;
+  overflow-y: auto;
+  border-radius: 14px;
+  background: rgba(11, 32, 49, 0.92);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid rgba(180, 236, 255, 0.28);
+  box-shadow: 0 12px 32px rgba(4, 18, 30, 0.45);
+  padding: 6px;
+  display: none;
+  z-index: 50;
+}
+
+.search-dropdown.open {
+  display: block;
+}
+
+.search-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  border: none;
+  background: transparent;
+  color: #eefaff;
+  text-align: left;
+  padding: 7px 10px;
+  border-radius: 9px;
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.search-item:hover {
+  background: rgba(108, 224, 255, 0.2);
+}
+
+.search-item .sub {
+  color: rgba(190, 230, 248, 0.75);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+/* 点击鱼弹出信息浮卡 */
+.fish-card {
+  position: fixed;
+  z-index: 40;
+  min-width: 224px;
+  max-width: 280px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: rgba(10, 32, 50, 0.78);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid rgba(175, 238, 255, 0.36);
+  color: #f2fbff;
+  box-shadow: 0 12px 32px rgba(4, 20, 34, 0.42);
+  display: none;
+  pointer-events: auto;
+}
+
+.fish-card.open {
+  display: block;
+}
+
+.fish-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.fish-card-name {
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+}
+
+.fish-card-close {
+  border: none;
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  cursor: pointer;
+  font-size: 14px;
+  line-height: 1;
+}
+
+.fish-card-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-bottom: 8px;
+}
+
+.fish-tag {
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(126, 230, 255, 0.18);
+  border: 1px solid rgba(126, 230, 255, 0.28);
+  color: #d6f6ff;
+}
+
+.fish-tag.protect {
+  background: rgba(242, 165, 65, 0.24);
+  border-color: rgba(255, 200, 110, 0.45);
+  color: #ffe8b8;
+}
+
+.fish-card-meta {
+  font-size: 12px;
+  color: rgba(215, 242, 255, 0.88);
+  line-height: 1.55;
+  margin-bottom: 8px;
+}
+
+.fish-card-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.fish-card-actions button {
+  flex: 1;
+  border: 1px solid rgba(155, 235, 255, 0.35);
+  background: rgba(45, 168, 200, 0.55);
+  color: #fff;
+  border-radius: 999px;
+  padding: 5px 10px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.fish-card-actions button:hover {
+  background: rgba(58, 186, 218, 0.82);
+}
+
+.hint-toast {
+  position: fixed;
+  bottom: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 20;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(10, 32, 50, 0.36);
+  backdrop-filter: blur(8px);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: rgba(240, 251, 255, 0.88);
+  font-size: 12px;
+  pointer-events: none;
+}
+
+@media (max-width: 760px) {
+  .hud-badge { top: 10px; left: 10px; padding: 6px 10px; }
+  .hud-controls { top: 10px; right: 10px; }
+  .search-wrap input { width: 120px; }
+  .hint-toast { display: none; }
+}
