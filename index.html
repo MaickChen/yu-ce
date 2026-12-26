@@ -84,6 +84,7 @@
         <button class="chip" data-filter="fresh">淡水</button>
         <button class="chip" data-filter="estuary">河口</button>
         <button class="chip" data-filter="sea">近海</button>
+        <a class="chip chip-link" href="stack-preview.html">3D 切片预览 ↗</a>
       </div>
       <div class="grid" id="grid"></div>
     </section>
@@ -116,6 +117,7 @@
     <p>鱼册不需要登录，也不收费。记录只保存在当前浏览器，清除浏览器数据后会丢失。</p>
     <p id="settingsStat"></p>
     <div class="actions">
+      <a class="btn ghost" href="stack-preview.html" style="text-decoration:none;text-align:center">97种堆叠预览</a>
       <button class="btn ghost" id="btnCloseSettings">关闭</button>
       <button class="btn danger" id="btnClear">清空本机记录</button>
     </div>
@@ -135,6 +137,8 @@
 
 <div class="toast" id="toast" hidden></div>
 
+<script src="sprite-stack.js"></script>
+<script src="stack-data.js"></script>
 <script src="fish.js"></script>
 <script src="app.js"></script>
 </body>

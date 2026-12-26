@@ -189,3 +189,41 @@ main{padding:0 12px}
 .entry .thumb svg { width: 80px; height: 48px; }
 .slot .art { height: 74px; }
 .slot svg { height: 74px; }
+
+/* Sprite Stacking 像素堆叠渲染样式 */
+img.fish-svg, .stack-art, .detail-canvas {
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+  object-fit: contain;
+}
+.detail-canvas {
+  width: 100%;
+  max-width: 300px;
+  height: 190px;
+  display: block;
+  margin: 0 auto;
+  cursor: grab;
+  touch-action: pan-y;
+}
+.detail-canvas:active { cursor: grabbing; }
+.spin-tip {
+  text-align: center;
+  font-size: 11px;
+  color: var(--ink2);
+  margin-top: 2px;
+}
+.chip-link {
+  text-decoration: none;
+  color: var(--red);
+  border-color: var(--red);
+}
+
+/* 适配堆叠渲染 img.fish-svg 尺寸 */
+.slot .art img.fish-svg { width: 100%; height: 74px; max-width: 100%; max-height: 74px; display: block; }
+.cand img.fish-svg { width: 64px; height: 42px; flex: none; display: block; }
+.allpick img.fish-svg { width: 100%; height: 40px; display: block; }
+.result .art img.fish-svg { width: 230px; height: 140px; display: block; margin: 0 auto; }
+.empty img.fish-svg { width: 160px; height: 100px; opacity: .55; display: block; margin: 0 auto; }
+.sheet .art img.fish-svg { width: 240px; height: 146px; display: block; margin: 0 auto; }
+.entry .thumb img.fish-svg { width: 80px; height: 48px; display: block; }
+.finder img.fish-svg.ph { width: 180px; height: 110px; opacity: .65; display: block; margin: 0 auto; }

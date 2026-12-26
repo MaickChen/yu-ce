@@ -113,8 +113,9 @@
     const recs = state.catches.filter((c) => c.speciesId === id);
     const on = recs.length > 0;
     const best = recs.reduce((m, c) => (!m || c.lenCm > m.lenCm ? c : m), null);
+    const stObj = window.YUCE_STACK_BY_ID && window.YUCE_STACK_BY_ID[id];
     $("detailSheet").innerHTML =
-      '<div class="art">' + SVG(id, on) + "</div>" +
+      '<div class="art" id="detailArt">' + (stObj ? '<canvas class="detail-canvas" id="detailCanvas" width="320" height="220"></canvas><div class="spin-tip">左右拖动旋转 · ' + stObj.layers + ' 层切片（' + stObj.width + '×' + stObj.height + '）</div>' : SVG(id, on)) + "</div>" +
       '<h2 style="text-align:center">' + s.name + "</h2>" +
       "<dl>" +
       "<dt>状态</dt><dd>" + (on ? "已点亮" : "未点亮，还差这一条") + "</dd>" +
@@ -123,12 +124,22 @@
       "<dt>常见体重</dt><dd>" + fmtJin(s.jin[0]) + "–" + fmtJin(s.jin[1]) + " 斤</dd>" +
       (best ? "<dt>我的最大</dt><dd>估算 " + best.lenCm + " 厘米 · " + fmtJin(best.jin) + " 斤</dd><dt>记录次数</dt><dd>" + recs.length + " 次</dd><dt>首次记录</dt><dd>" + fmtTime(Math.min(...recs.map((r) => r.at))) + "</dd>" : "") +
       "</dl>" +
-      '<div class="actions"><button class="btn block" id="btnDetailClose">关闭</button>' +
+      '<div class="actions"><a class="btn ghost" href="stack-preview.html#' + id + '" style="text-decoration:none;text-align:center">看切片</a><button class="btn block" id="btnDetailClose">关闭</button>' +
       (on ? "" : '<button class="btn primary" id="btnDetailShoot">去拍一条</button>') + "</div>";
     $("detailMask").hidden = false;
     $("btnDetailClose").onclick = () => { $("detailMask").hidden = true; };
     const b = $("btnDetailShoot");
     if (b) b.onclick = () => { $("detailMask").hidden = true; showTab("shoot"); };
+    const cv = $("detailCanvas");
+    if (cv && stObj && window.YuceStack) {
+      const isFlat = ["bimu","yaping","gaoyandie","duobaoyu","banhuasheta","ankang"].includes(id);
+      let yaw = isFlat ? 26 : 22, pitch = isFlat ? 44 : 28, drag = false, lx = 0;
+      const draw = () => window.YuceStack.drawFramed(cv, stObj, { yaw, pitch, silhouette: !on });
+      draw();
+      cv.addEventListener("pointerdown", (e) => { drag = true; lx = e.clientX; cv.setPointerCapture(e.pointerId); });
+      cv.addEventListener("pointermove", (e) => { if (!drag) return; yaw = (yaw + (e.clientX - lx) * 1.2 + 360) % 360; lx = e.clientX; draw(); });
+      cv.addEventListener("pointerup", () => { drag = false; });
+    }
   }
 
   // ---------- 拍鱼 / 确认 ----------
@@ -389,6 +400,7 @@
     toast("已清空本机记录");
   };
 
+  resetShoot();
   renderSamples();
   renderProgress();
   renderBook();

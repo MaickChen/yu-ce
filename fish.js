@@ -572,10 +572,41 @@
     return '<svg class="fish-svg ' + cls + '" viewBox="0 0 ' + W + " " + H + '" shape-rendering="crispEdges" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="' + label + '">' + rects + "</svg>";
   }
 
+  const FLAT_IDS = { bimu: 1, yaping: 1, gaoyandie: 1, duobaoyu: 1, banhuasheta: 1, ankang: 1 };
+  let offCanvas = null;
+  function stackImg(sp, lit) {
+    const Stack = window.YuceStack;
+    const byId = window.YUCE_STACK_BY_ID;
+    const st = Stack && byId && byId[sp.id];
+    if (!st || typeof document === "undefined") return null;
+    if (!offCanvas) offCanvas = document.createElement("canvas");
+    const isFlat = !!FLAT_IDS[sp.id];
+    const im = Stack.renderImage(st, { yaw: isFlat ? 26 : 22, pitch: isFlat ? 44 : 26, silhouette: !lit });
+    const sc = 3;
+    offCanvas.width = im.w * sc;
+    offCanvas.height = im.h * sc;
+    const ctx = offCanvas.getContext("2d");
+    ctx.imageSmoothingEnabled = false;
+    ctx.clearRect(0, 0, offCanvas.width, offCanvas.height);
+    const tmp = document.createElement("canvas");
+    tmp.width = im.w; tmp.height = im.h;
+    const tctx = tmp.getContext("2d");
+    const idata = tctx.createImageData(im.w, im.h);
+    idata.data.set(im.rgba);
+    tctx.putImageData(idata, 0, 0);
+    ctx.drawImage(tmp, 0, 0, offCanvas.width, offCanvas.height);
+    const url = offCanvas.toDataURL("image/png");
+    const label = lit ? sp.name : "未点亮的鱼";
+    const cls = lit ? "lit" : "sil";
+    return '<img class="fish-svg stack-art ' + cls + '" src="' + url + '" alt="' + label + '" draggable="false">';
+  }
+
   function svg(id, lit) {
     const sp = BY[id] || SPECIES[0];
     const key = sp.id + (lit ? 1 : 0);
-    if (!cache[key]) cache[key] = gridSVG(render(sp, lit), lit ? sp.name : "未点亮的鱼", lit ? "lit" : "sil");
+    if (!cache[key]) {
+      cache[key] = stackImg(sp, lit) || gridSVG(render(sp, lit), lit ? sp.name : "未点亮的鱼", lit ? "lit" : "sil");
+    }
     return cache[key];
   }
 

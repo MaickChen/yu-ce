@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>鱼册 · 97种像素堆叠预览</title>
+<style>
+  :root { --bg:#f4f0e6; --ink:#243036; --muted:#5d6a6e; --card:#fffdf8; --line:#d9d1c1; --accent:#2f5d62; --red:#b23a2e; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font-family: "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif; }
+  header { padding: 20px 28px 8px; display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; }
+  h1 { margin: 0 0 6px; font-size: 26px; letter-spacing: 1px; }
+  .sub { color: var(--muted); font-size: 14px; line-height: 1.5; }
+  .back-link { text-decoration: none; border: 1px solid var(--line); background: var(--card); color: var(--ink); border-radius: 999px; padding: 8px 16px; font-size: 13px; white-space: nowrap; }
+  .back-link:hover { border-color: var(--accent); color: var(--accent); }
+  .toolbar { display: flex; gap: 10px; flex-wrap: wrap; padding: 8px 28px 4px; align-items: center; }
+  .toolbar button, .filters button { border: 1px solid var(--line); background: white; color: var(--ink); border-radius: 999px; padding: 6px 12px; font-size: 13px; cursor: pointer; }
+  .toolbar button.on, .filters button.on { background: var(--accent); color: white; border-color: var(--accent); }
+  .toolbar input[type="search"] { border: 1px solid var(--line); background: white; color: var(--ink); border-radius: 999px; padding: 6px 14px; font-size: 13px; min-width: 180px; outline: none; }
+  .toolbar input[type="search"]:focus { border-color: var(--accent); }
+  .filters { display: flex; gap: 8px; flex-wrap: wrap; padding: 6px 28px 12px; align-items: center; }
+  .count-note { margin-left: auto; font-size: 13px; color: var(--muted); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 14px; padding: 8px 28px 36px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 12px; cursor: pointer; text-align: center; transition: transform .12s ease, border-color .12s ease; }
+  .card:hover { border-color: var(--accent); transform: translateY(-1px); }
+  .card canvas { width: 100%; height: 180px; object-fit: contain; image-rendering: pixelated; image-rendering: crisp-edges; background: #f7f3ea; border-radius: 12px; display: block; }
+  .card h2 { margin: 8px 0 2px; font-size: 17px; }
+  .meta { color: var(--muted); font-size: 12px; }
+  .hint { font-size: 11px; color: #7a8688; margin-top: 4px; }
+  dialog { border: none; border-radius: 18px; padding: 0; width: min(1280px, 98vw); background: var(--card); color: var(--ink); }
+  dialog::backdrop { background: rgba(30, 36, 34, 0.45); }
+  .panel { display: grid; grid-template-columns: 0.9fr 1.1fr; gap: 18px; padding: 18px; }
+  .stage { background: #f7f3ea; border-radius: 14px; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 12px; min-height: 360px; }
+  .stage canvas { width: 100%; max-width: 440px; height: 340px; image-rendering: pixelated; image-rendering: crisp-edges; cursor: grab; }
+  .stage canvas:active { cursor: grabbing; }
+  .ctrl { display: flex; flex-direction: column; gap: 10px; }
+  .ctrl label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
+  .ctrl .row { display: flex; gap: 8px; flex-wrap: wrap; }
+  .slices { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; max-height: 460px; overflow: auto; align-items: flex-start; }
+  .slice { background-color: #e7e1d4; background-image: linear-gradient(45deg, #ddd6c6 25%, transparent 25%), linear-gradient(-45deg, #ddd6c6 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #ddd6c6 75%), linear-gradient(-45deg, transparent 75%, #ddd6c6 75%); background-size: 12px 12px; background-position: 0 0, 0 6px, 6px -6px, -6px 0; border: 1px solid var(--line); border-radius: 8px; padding: 4px; text-align: center; width: 106px; }
+  .slice canvas { image-rendering: pixelated; image-rendering: crisp-edges; display: block; margin: 0 auto; max-width: 96px; max-height: 66px; width: auto; height: auto; object-fit: contain; }
+  .slice span { font-size: 11px; color: var(--muted); display: block; margin-top: 2px; }
+  .close { position: absolute; right: 14px; top: 12px; border: 1px solid var(--line); background: white; border-radius: 8px; padding: 4px 10px; cursor: pointer; }
+  @media (max-width: 780px) {
+    header, .toolbar, .filters, .grid { padding-left: 14px; padding-right: 14px; }
+    .panel { grid-template-columns: 1fr; }
+    .grid { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>鱼册 · 97种像素堆叠预览</h1>
+    <div class="sub">Sprite Stacking：全部 97 种中国鱼（淡水 51 · 河口 8 · 近海 38），每种 15–30 层水平像素切片自下而上叠加。拖动卡片可任意角度旋转，点击可调层数与查看逐层切片。</div>
+  </div>
+  <a class="back-link" href="./">← 返回鱼册主站</a>
+</header>
+
+<div class="toolbar">
+  <button id="btnSpin" class="on">自动旋转：开</button>
+  <button id="btnSil">剪影：关</button>
+  <label style="display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted)">
+    俯仰 <input id="pitchAll" type="range" min="0" max="80" value="30"> <span id="pitchAllVal">30°</span>
+  </label>
+  <input id="searchBox" type="search" placeholder="搜索鱼名或 ID…">
+</div>
+
+<div class="filters" id="filters">
+  <button class="on" data-cat="全部">全部 (97)</button>
+  <button data-cat="淡水">淡水 (51)</button>
+  <button data-cat="河口">河口 (8)</button>
+  <button data-cat="近海">近海 (38)</button>
+  <span class="count-note" id="countNote">显示 97 / 97 种</span>
+</div>
+
+<div class="grid" id="grid"></div>
+
+<dialog id="dlg">
+  <button class="close" id="btnClose">关闭</button>
+  <div class="panel">
+    <div class="stage">
+      <canvas id="big"></canvas>
+      <div class="hint" id="bigMeta"></div>
+    </div>
+    <div class="ctrl">
+      <h2 id="dlgName" style="margin:0"></h2>
+      <div class="meta" id="dlgInfo"></div>
+      <label>显示层数 <span id="layerVal"></span>
+        <input id="layerRange" type="range" min="1" max="30" value="20">
+      </label>
+      <label>旋转角 <span id="yawVal"></span>
+        <input id="yawRange" type="range" min="0" max="359" value="24">
+      </label>
+      <label>俯仰视角 <span id="pitchVal"></span>
+        <input id="pitchRange" type="range" min="0" max="85" value="32">
+      </label>
+      <div class="row">
+        <button id="dlgSil">剪影模式</button>
+        <button id="dlgSpin">自动旋转</button>
+      </div>
+      <div class="meta">逐层切片（z = 0 底层 → 顶层，俯视）</div>
+      <div class="slices" id="slices"></div>
+    </div>
+  </div>
+</dialog>
+
+<script src="sprite-stack.js"></script>
+<script src="stack-data.js"></script>
+<script>
+(function () {
+  const Stack = window.YuceStack;
+  const stacks = window.YUCE_STACKS || [];
+  const FLAT_IDS = new Set(["bimu", "yaping", "gaoyandie", "duobaoyu", "banhuasheta", "ankang"]);
+  let autoSpin = true, globalSil = false, globalPitch = 30, cat = "全部", query = "";
+  const cards = [];
+  const visibleSet = new Set();
+
+  const io = new IntersectionObserver((entries) => {
+    for (const e of entries) {
+      const id = e.target.dataset.id;
+      if (e.isIntersecting) visibleSet.add(id);
+      else visibleSet.delete(id);
+    }
+  }, { rootMargin: "120px" });
+
+  function buildGrid() {
+    const grid = document.getElementById("grid");
+    grid.innerHTML = "";
+    cards.length = 0;
+    visibleSet.clear();
+    io.disconnect();
+    const q = query.trim().toLowerCase();
+    const list = stacks.filter((st) => {
+      if (cat !== "全部" && st.category !== cat) return false;
+      if (q && !st.name.toLowerCase().includes(q) && !st.id.toLowerCase().includes(q)) return false;
+      return true;
+    });
+    document.getElementById("countNote").textContent = "显示 " + list.length + " / " + stacks.length + " 种";
+    list.forEach((st, i) => {
+      const el = document.createElement("div");
+      el.className = "card";
+      el.dataset.id = st.id;
+      const cv = document.createElement("canvas");
+      cv.width = 240; cv.height = 180;
+      el.appendChild(cv);
+      const h2 = document.createElement("h2"); h2.textContent = st.name; el.appendChild(h2);
+      const meta = document.createElement("div");
+      meta.className = "meta";
+      meta.textContent = st.category + " · " + st.layers + " 层 · 每层 " + st.width + "×" + st.height;
+      el.appendChild(meta);
+      const hint = document.createElement("div");
+      hint.className = "hint";
+      hint.textContent = "拖动旋转 · 点击查看切片";
+      el.appendChild(hint);
+
+      const state = {
+        st, cv, el,
+        yaw: (i * 29 + 22) % 360,
+        pitchOff: FLAT_IDS.has(st.id) ? 16 : 0,
+        dragging: false, moved: false, lastX: 0,
+      };
+      cv.addEventListener("pointerdown", (e) => {
+        state.dragging = true; state.moved = false; state.lastX = e.clientX;
+        cv.setPointerCapture(e.pointerId);
+      });
+      cv.addEventListener("pointermove", (e) => {
+        if (!state.dragging) return;
+        const dx = e.clientX - state.lastX;
+        if (Math.abs(dx) > 2) state.moved = true;
+        state.yaw = (state.yaw + dx * 1.1 + 360) % 360;
+        state.lastX = e.clientX;
+        drawCard(state);
+      });
+      cv.addEventListener("pointerup", () => { state.dragging = false; });
+      el.addEventListener("click", () => { if (!state.moved) openInspector(st); state.moved = false; });
+      grid.appendChild(el);
+      cards.push(state);
+      io.observe(el);
+      drawCard(state);
+    });
+  }
+
+  function drawCard(c) {
+    const p = Math.min(82, globalPitch + c.pitchOff);
+    Stack.drawFramed(c.cv, c.st, { yaw: c.yaw, pitch: p, silhouette: globalSil });
+  }
+
+  let last = performance.now();
+  function tick(now) {
+    const dt = (now - last) / 1000;
+    last = now;
+    if (autoSpin) {
+      for (const c of cards) {
+        if (!c.dragging && visibleSet.has(c.st.id)) {
+          c.yaw = (c.yaw + dt * 36) % 360;
+          drawCard(c);
+        }
+      }
+    }
+    if (dlgState.open && dlgState.spin && !dlgState.dragging) {
+      dlgState.yaw = (dlgState.yaw + dt * 42) % 360;
+      document.getElementById("yawRange").value = Math.round(dlgState.yaw);
+      drawDlg();
+    }
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+
+  // 工具条事件
+  document.getElementById("btnSpin").onclick = (e) => {
+    autoSpin = !autoSpin;
+    e.target.classList.toggle("on", autoSpin);
+    e.target.textContent = "自动旋转：" + (autoSpin ? "开" : "关");
+  };
+  document.getElementById("btnSil").onclick = (e) => {
+    globalSil = !globalSil;
+    e.target.classList.toggle("on", globalSil);
+    e.target.textContent = "剪影：" + (globalSil ? "开" : "关");
+    cards.forEach(drawCard);
+  };
+  document.getElementById("pitchAll").oninput = (e) => {
+    globalPitch = +e.target.value;
+    document.getElementById("pitchAllVal").textContent = globalPitch + "°";
+    cards.forEach(drawCard);
+  };
+  document.getElementById("searchBox").oninput = (e) => {
+    query = e.target.value;
+    buildGrid();
+  };
+  document.getElementById("filters").onclick = (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    cat = b.dataset.cat;
+    document.querySelectorAll("#filters button").forEach((x) => x.classList.toggle("on", x === b));
+    buildGrid();
+  };
+
+  // 单条切片检查弹窗
+  const dlg = document.getElementById("dlg");
+  const big = document.getElementById("big"); big.width = 440; big.height = 340;
+  const dlgState = { open: false, st: null, layers: 20, yaw: 24, pitch: 32, sil: false, spin: false, dragging: false, lastX: 0 };
+
+  function drawSliceCropped(canvas, st, z) {
+    const rows = st.slices[z] || [];
+    let x0 = st.width, x1 = -1, y0 = st.height, y1 = -1;
+    for (let y = 0; y < st.height; y++) for (let x = 0; x < st.width; x++) {
+      if (rows[y] && rows[y][x] !== ".") {
+        if (x < x0) x0 = x; if (x > x1) x1 = x;
+        if (y < y0) y0 = y; if (y > y1) y1 = y;
+      }
+    }
+    if (x1 < x0) { canvas.width = 40; canvas.height = 24; return; }
+    const cw = x1 - x0 + 1, ch = y1 - y0 + 1;
+    const sc = Math.max(2, Math.min(6, Math.floor(96 / cw), Math.floor(64 / ch)));
+    canvas.width = cw * sc; canvas.height = ch * sc;
+    const ctx = canvas.getContext("2d");
+    ctx.imageSmoothingEnabled = false;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+      const chs = rows[y][x];
+      if (chs === ".") continue;
+      ctx.fillStyle = st.palette[chs];
+      ctx.fillRect((x - x0) * sc, (y - y0) * sc, sc, sc);
+    }
+  }
+
+  function openInspector(st) {
+    dlgState.st = st; dlgState.open = true;
+    dlgState.layers = st.layers; dlgState.yaw = 26;
+    dlgState.pitch = FLAT_IDS.has(st.id) ? 46 : 30;
+    dlgState.sil = false; dlgState.spin = false;
+    document.getElementById("dlgName").textContent = st.name;
+    document.getElementById("dlgInfo").textContent = st.id + " · " + st.category + " · " + st.layers + " 层 · 每层 " + st.width + "×" + st.height + " 像素" + (st.layerStep ? " · layerStep " + st.layerStep : "");
+    const lr = document.getElementById("layerRange"); lr.max = st.layers; lr.value = st.layers;
+    document.getElementById("yawRange").value = dlgState.yaw;
+    document.getElementById("pitchRange").value = dlgState.pitch;
+    const box = document.getElementById("slices");
+    box.innerHTML = "";
+    for (let z = 0; z < st.layers; z++) {
+      const cell = document.createElement("div");
+      cell.className = "slice";
+      const cv = document.createElement("canvas");
+      drawSliceCropped(cv, st, z);
+      const sp = document.createElement("span");
+      sp.textContent = "z=" + z;
+      cell.appendChild(cv); cell.appendChild(sp);
+      box.appendChild(cell);
+    }
+    drawDlg();
+    dlg.showModal();
+  }
+
+  function drawDlg() {
+    if (!dlgState.st) return;
+    document.getElementById("layerVal").textContent = dlgState.layers + " / " + dlgState.st.layers;
+    document.getElementById("yawVal").textContent = Math.round(dlgState.yaw) + "°";
+    document.getElementById("pitchVal").textContent = dlgState.pitch + "°";
+    document.getElementById("bigMeta").textContent = "显示 " + dlgState.layers + " 层 · 旋转 " + Math.round(dlgState.yaw) + "° · 俯仰 " + dlgState.pitch + "°";
+    Stack.drawFramed(big, dlgState.st, { yaw: dlgState.yaw, pitch: dlgState.pitch, maxLayers: dlgState.layers, silhouette: dlgState.sil });
+  }
+
+  document.getElementById("layerRange").oninput = (e) => { dlgState.layers = +e.target.value; drawDlg(); };
+  document.getElementById("yawRange").oninput = (e) => { dlgState.yaw = +e.target.value; drawDlg(); };
+  document.getElementById("pitchRange").oninput = (e) => { dlgState.pitch = +e.target.value; drawDlg(); };
+  document.getElementById("dlgSil").onclick = () => { dlgState.sil = !dlgState.sil; drawDlg(); };
+  document.getElementById("dlgSpin").onclick = () => { dlgState.spin = !dlgState.spin; };
+  document.getElementById("btnClose").onclick = () => { dlgState.open = false; dlg.close(); };
+  dlg.addEventListener("close", () => { dlgState.open = false; });
+
+  big.addEventListener("pointerdown", (e) => { dlgState.dragging = true; dlgState.lastX = e.clientX; big.setPointerCapture(e.pointerId); });
+  big.addEventListener("pointermove", (e) => {
+    if (!dlgState.dragging) return;
+    dlgState.yaw = (dlgState.yaw + (e.clientX - dlgState.lastX) * 1.1 + 360) % 360;
+    dlgState.lastX = e.clientX;
+    document.getElementById("yawRange").value = Math.round(dlgState.yaw);
+    drawDlg();
+  });
+  big.addEventListener("pointerup", () => { dlgState.dragging = false; });
+
+  buildGrid();
+  if (location.hash && location.hash.length > 1) {
+    const target = stacks.find((s) => s.id === location.hash.slice(1));
+    if (target) openInspector(target);
+  }
+})();
+</script>
+</body>
+</html>
