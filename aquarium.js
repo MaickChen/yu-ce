@@ -226,6 +226,22 @@
       layers[z] = bodyC;
     }
 
+    // 把该物种全部非空切片纵向拼进一张不可变图集：逐帧只从这张静态纹理取样，
+    // 帧内不再写任何离屏画布（iOS WebKit 不会因「刚写完又读回」而强制 GPU 同步）。
+    // 层与层之间留 2px 透明隔离带，缩放取样时不会串到相邻层。
+    const atlasStride = chH + 2;
+    const atlas = document.createElement("canvas");
+    atlas.width = Math.max(1, cw);
+    atlas.height = Math.max(1, L * atlasStride);
+    const actx = atlas.getContext("2d");
+    actx.imageSmoothingEnabled = false;
+    const layerPresent = new Uint8Array(L);
+    for (let z = 0; z < L; z++) {
+      if (!layers[z]) continue;
+      layerPresent[z] = 1;
+      actx.drawImage(layers[z], 0, z * atlasStride);
+    }
+
     const vertSpan = L * layerStep;
     const maxSpan = Math.max(extX, vertSpan, 30);
     const out = {
@@ -238,7 +254,9 @@
       layerStep,
       vertSpan,
       maxSpan,
-      layers,
+      atlas,
+      atlasStride,
+      layerPresent,
     };
     bakedCache.set(speciesId, out);
     return out;
@@ -333,46 +351,110 @@
     return EngineMod.sandSurfaceY(x, viewH);
   }
 
-  function drawWaterBackground(t) {
-    // 淡蓝清澈水体渐变
-    const grad = ctx.createLinearGradient(0, 0, 0, viewH);
+  // 静态背景离屏缓存：只在 resize() 时重画一次，逐帧仅整张贴回（源画布帧间不被改写，无 GPU 同步）
+  let bgWaterCanvas = null;
+  let bgSandCanvas = null;
+  let surfGrad = null;
+
+  function makeScreenCanvas() {
+    const c = document.createElement("canvas");
+    c.width = Math.max(1, Math.round(viewW * dpr));
+    c.height = Math.max(1, Math.round(viewH * dpr));
+    const g = c.getContext("2d");
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    return [c, g];
+  }
+
+  function buildStaticBackground() {
+    // 1) 水体渐变
+    const [wc, wctx] = makeScreenCanvas();
+    const grad = wctx.createLinearGradient(0, 0, 0, viewH);
     grad.addColorStop(0.0, "#bcecf8");
     grad.addColorStop(0.12, "#8ad4ec");
     grad.addColorStop(0.48, "#4ea5cf");
     grad.addColorStop(0.84, "#2d759f");
     grad.addColorStop(1.0, "#1f587c");
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, viewW, viewH);
+    wctx.fillStyle = grad;
+    wctx.fillRect(0, 0, viewW, viewH);
+    bgWaterCanvas = wc;
 
-    // 水面斜射光线（丁达尔光束）
+    // 2) 沙床 + 沙纹 + 鹅卵石（透明底，保持原先「背景水草之后再画沙」的遮挡顺序）
+    const [sc, sctx] = makeScreenCanvas();
+    paintSandbed(sctx);
+    bgSandCanvas = sc;
+
+    // 3) 水面高光渐变（形状随时间波动，但渐变本身不变）
+    surfGrad = ctx.createLinearGradient(0, 0, 0, viewH * 0.085);
+    surfGrad.addColorStop(0, "rgba(245, 254, 255, 0.72)");
+    surfGrad.addColorStop(0.55, "rgba(205, 245, 255, 0.28)");
+    surfGrad.addColorStop(1, "rgba(180, 236, 255, 0)");
+
+    // 4) 斜射光束：光束只做整体水平平移，透明度随时间整体缩放。
+    //    以基准透明度预渲染到独立小图，逐帧平移贴回并用 globalAlpha 还原明暗变化。
+    for (let i = 0; i < rays.length; i++) bakeRay(rays[i]);
+
+    // 5) 水草纵向渐变（每株固定，不再每帧新建）
+    const bakePlant = (p) => {
+      const baseY = sandYAt(p.x) + 8;
+      const g = ctx.createLinearGradient(p.x, baseY, p.x, baseY - p.height);
+      g.addColorStop(0, "hsl(" + p.hue + ", 42%, " + (p.light - 8) + "%)");
+      g.addColorStop(1, "hsl(" + (p.hue + 10) + ", 54%, " + (p.light + 12) + "%)");
+      p.grad = g;
+    };
+    plantsBack.forEach(bakePlant);
+    plantsFront.forEach(bakePlant);
+  }
+
+  function bakeRay(ray) {
+    const topX = viewW * ray.xFrac;
+    const botX = topX + ray.slant;
+    const xs = [topX - ray.width * 0.45, topX + ray.width * 0.45, botX + ray.width * 0.95, botX - ray.width * 0.35];
+    const pad = 2;
+    const left = Math.floor(Math.min.apply(null, xs) - pad);
+    const right = Math.ceil(Math.max.apply(null, xs) + pad);
+    const bottom = Math.ceil(viewH * 0.9 + pad);
+    const w = Math.max(1, right - left);
+    const h = Math.max(1, bottom);
+    const c = document.createElement("canvas");
+    c.width = Math.max(1, Math.ceil(w * dpr));
+    c.height = Math.max(1, Math.ceil(h * dpr));
+    const g = c.getContext("2d");
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const a = ray.alpha;
+    const lg = g.createLinearGradient(topX, 0, botX, viewH * 0.88);
+    lg.addColorStop(0, "rgba(240, 253, 255, " + (a * 1.9).toFixed(3) + ")");
+    lg.addColorStop(0.45, "rgba(210, 248, 255, " + a.toFixed(3) + ")");
+    lg.addColorStop(1, "rgba(180, 238, 255, 0)");
+    g.fillStyle = lg;
+    g.beginPath();
+    g.moveTo(topX - ray.width * 0.45 - left, 0);
+    g.lineTo(topX + ray.width * 0.45 - left, 0);
+    g.lineTo(botX + ray.width * 0.95 - left, viewH * 0.9);
+    g.lineTo(botX - ray.width * 0.35 - left, viewH * 0.9);
+    g.closePath();
+    g.fill();
+    ray.sprite = c;
+    ray.spriteLeft = left;
+    ray.spriteW = w;
+    ray.spriteH = h;
+  }
+
+  function drawWaterBackground(t) {
+    // 淡蓝清澈水体渐变（预渲染）
+    ctx.drawImage(bgWaterCanvas, 0, 0, viewW, viewH);
+
+    // 水面斜射光线（丁达尔光束，预渲染小图 + 平移 + 透明度调制）
     ctx.save();
     for (let i = 0; i < rays.length; i++) {
       const ray = rays[i];
       const sway = Math.sin(t * ray.speed + ray.phase) * 28;
-      const topX = viewW * ray.xFrac + sway;
-      const botX = topX + ray.slant;
-      const g = ctx.createLinearGradient(topX, 0, botX, viewH * 0.88);
-      const a = ray.alpha * (0.82 + 0.18 * Math.sin(t * ray.speed * 1.3 + ray.phase));
-      g.addColorStop(0, "rgba(240, 253, 255, " + (a * 1.9).toFixed(3) + ")");
-      g.addColorStop(0.45, "rgba(210, 248, 255, " + a.toFixed(3) + ")");
-      g.addColorStop(1, "rgba(180, 238, 255, 0)");
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.moveTo(topX - ray.width * 0.45, 0);
-      ctx.lineTo(topX + ray.width * 0.45, 0);
-      ctx.lineTo(botX + ray.width * 0.95, viewH * 0.9);
-      ctx.lineTo(botX - ray.width * 0.35, viewH * 0.9);
-      ctx.closePath();
-      ctx.fill();
+      ctx.globalAlpha = 0.82 + 0.18 * Math.sin(t * ray.speed * 1.3 + ray.phase);
+      ctx.drawImage(ray.sprite, ray.spriteLeft + sway, 0, ray.spriteW, ray.spriteH);
     }
     ctx.restore();
 
     // 顶部微动水面波纹高光
     ctx.save();
-    const surfGrad = ctx.createLinearGradient(0, 0, 0, viewH * 0.085);
-    surfGrad.addColorStop(0, "rgba(245, 254, 255, 0.72)");
-    surfGrad.addColorStop(0.55, "rgba(205, 245, 255, 0.28)");
-    surfGrad.addColorStop(1, "rgba(180, 236, 255, 0)");
     ctx.fillStyle = surfGrad;
     ctx.beginPath();
     ctx.moveTo(0, 0);
@@ -422,16 +504,36 @@
       ctx.lineTo(p.x + p.width * 0.45, baseY);
       ctx.closePath();
 
-      const g = ctx.createLinearGradient(p.x, baseY, p.x, baseY - p.height);
-      g.addColorStop(0, "hsl(" + p.hue + ", 42%, " + (p.light - 8) + "%)");
-      g.addColorStop(1, "hsl(" + (p.hue + 10) + ", 54%, " + (p.light + 12) + "%)");
-      ctx.fillStyle = g;
+      ctx.fillStyle = p.grad;
       ctx.fill();
     }
     ctx.restore();
   }
 
   function drawSandbed(fishSnap) {
+    // 静态沙石底图（resize 时预渲染）
+    ctx.drawImage(bgSandCanvas, 0, 0, viewW, viewH);
+
+    // 鱼在缸底投射的柔和阴影
+    ctx.save();
+    for (let i = 0; i < fishSnap.length; i++) {
+      const f = fishSnap[i];
+      const sy = sandYAt(f.x) + 10 + (f.z / engine.depth) * 18;
+      const distToFloor = Math.max(0, sy - f.y);
+      const heightFactor = Math.max(0, 1 - distToFloor / (viewH * 0.85));
+      if (heightFactor <= 0.05) continue;
+      const alpha = 0.06 + heightFactor * 0.16;
+      const rx = f.bodyLenPx * (0.36 + (1 - heightFactor) * 0.2);
+      const ry = Math.max(4, rx * 0.22);
+      ctx.fillStyle = "rgba(24, 55, 76, " + alpha.toFixed(3) + ")";
+      ctx.beginPath();
+      ctx.ellipse(f.x, Math.min(viewH - 6, sy), rx, ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function paintSandbed(ctx) {
     // 远景沙丘层
     ctx.beginPath();
     ctx.moveTo(0, viewH);
@@ -479,24 +581,6 @@
       ctx.restore();
     }
     ctx.restore();
-
-    // 鱼在缸底投射的柔和阴影
-    ctx.save();
-    for (let i = 0; i < fishSnap.length; i++) {
-      const f = fishSnap[i];
-      const sy = sandYAt(f.x) + 10 + (f.z / engine.depth) * 18;
-      const distToFloor = Math.max(0, sy - f.y);
-      const heightFactor = Math.max(0, 1 - distToFloor / (viewH * 0.85));
-      if (heightFactor <= 0.05) continue;
-      const alpha = 0.06 + heightFactor * 0.16;
-      const rx = f.bodyLenPx * (0.36 + (1 - heightFactor) * 0.2);
-      const ry = Math.max(4, rx * 0.22);
-      ctx.fillStyle = "rgba(24, 55, 76, " + alpha.toFixed(3) + ")";
-      ctx.beginPath();
-      ctx.ellipse(f.x, Math.min(viewH - 6, sy), rx, ry, 0, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.restore();
   }
 
   function updateAndDrawBubbles(dt, t) {
@@ -530,12 +614,10 @@
   const SIN_P = Math.sin(CAM_PITCH);
   const COS_P = Math.cos(CAM_PITCH);
 
-  // 复用微型离屏画布：在 1:1 未旋转体素空间先拼出平滑弯曲的整层切片，再做旋转堆叠与密铺亚层（消除 9× 旋转开销且彻底无带缝！）
-  const bendCanvas = document.createElement("canvas");
-  bendCanvas.width = 128;
-  bendCanvas.height = 112;
-  const bendCtx = bendCanvas.getContext("2d");
-  bendCtx.imageSmoothingEnabled = false;
+  // 逐帧复用的位移暂存（模块级，避免每条鱼每帧 new Float32Array 带来的 GC 抖动）
+  const scratchStripY = new Float32Array(32);
+  const scratchVert = new Float32Array(32);
+  const scratchWing = new Float32Array(32);
 
   let lastHitBoxes = [];
   let selectedFishId = null;
@@ -584,8 +666,8 @@
     }
     const stripW = cw / numStrips;
 
-    const stripOffsetsY = new Float32Array(numStrips);
-    const stripOffsetsVert = new Float32Array(numStrips);
+    const stripOffsetsY = scratchStripY;
+    const stripOffsetsVert = scratchVert;
     const headCut = f.waveHeadCut != null ? f.waveHeadCut : 0.18;
 
     if (hasHorizWave) {
@@ -615,7 +697,7 @@
 
     if (hasVertWave && !hasHorizWave) {
       const maxVertVox = clampNum((f.verticalWaveAmp || 0) * 2.6, 0, 3.3);
-      const vertVox = new Float32Array(numStrips);
+      const vertVox = scratchWing; // 临时复用：翼片位移在后面才写入
       for (let k = numStrips - 1; k >= 0; k--) {
         const s = 1 - (k + 0.5) / numStrips;
         const sBody = Math.max(0, (s - 0.16) / 0.84);
@@ -694,9 +776,9 @@
 
     const wingStrips = hasWingFlap ? Math.max(10, Math.min(14, Math.ceil(ch / 3.8))) : 1;
     const wingStripH = ch / wingStrips;
-    const wingOffsetsPx = hasWingFlap ? new Float32Array(wingStrips) : null;
+    const wingOffsetsPx = scratchWing;
     if (hasWingFlap) {
-      const wingVox = new Float32Array(wingStrips);
+      const wingVox = scratchWing;
       const midW = Math.floor(wingStrips / 2);
       for (let wy = 0; wy < wingStrips; wy++) {
         const wingNorm = Math.abs((wy + 0.5) / wingStrips - 0.5) * 2;
@@ -716,32 +798,26 @@
     ctx.rotate(f.yaw);
     ctx.scale(pxScale * pulseX, pxScale * pulseX);
 
-    const bendPadY = 10;
-    const bendH = ch + bendPadY * 2;
-    if (hasHorizWave && (bendCanvas.width < cw || bendCanvas.height < bendH)) {
-      bendCanvas.width = Math.max(bendCanvas.width, cw);
-      bendCanvas.height = Math.max(bendCanvas.height, bendH);
-      bendCtx.imageSmoothingEnabled = false;
-    }
+    const atlas = baked.atlas;
+    const atlasStride = baked.atlasStride;
+    const layerPresent = baked.layerPresent;
 
     for (let z = 0; z < L; z++) {
-      const layerCanvas = baked.layers[z];
-      if (!layerCanvas) continue;
+      if (!layerPresent[z]) continue;
+      const srcY = z * atlasStride;
       const baseLayerY = -(z - midLayer) * stepY;
 
-      // 水平行波鱼类：先在 1:1 离屏画布拼好整层弯曲切片，再按 subStamps 密铺旋转绘制（提速 ~8× 且零带缝）
+      // 水平行波：微带直接从不可变图集画到主画布，坐标与原先「先拼 bendCanvas 再整层贴回」逐像素等价
       if (hasHorizWave && numStrips > 1) {
-        bendCtx.clearRect(0, 0, cw, bendH);
-        for (let k = 0; k < numStrips; k++) {
-          const sx = k * stripW;
-          const sw = Math.min(cw - sx, stripW + 1.6);
-          bendCtx.drawImage(layerCanvas, sx, 0, sw, ch, sx, bendPadY + stripOffsetsY[k], sw, ch);
-        }
         for (let stIdx = subStamps - 1; stIdx >= 0; stIdx--) {
           const yLayer = baseLayerY + (stIdx / subStamps) * stepY;
           const lx = yLayer * stepLocalX - halfW;
-          const ly = yLayer * stepLocalY - halfH - bendPadY;
-          ctx.drawImage(bendCanvas, 0, 0, cw, bendH, lx, ly, cw, bendH);
+          const ly = yLayer * stepLocalY - halfH;
+          for (let k = 0; k < numStrips; k++) {
+            const sx = k * stripW;
+            const sw = Math.min(cw - sx, stripW + 1.6);
+            ctx.drawImage(atlas, sx, srcY, sw, ch, lx + sx, ly + stripOffsetsY[k], sw, ch);
+          }
         }
         continue;
       }
@@ -756,17 +832,17 @@
             const sy = wy * wingStripH;
             const sh = Math.min(ch - sy, wingStripH + 1.5);
             const wyOff = wingOffsetsPx[wy];
-            ctx.drawImage(layerCanvas, 0, sy, cw, sh, lx + wyOff * stepLocalX, ly + sy + wyOff * stepLocalY, cw, sh);
+            ctx.drawImage(atlas, 0, srcY + sy, cw, sh, lx + wyOff * stepLocalX, ly + sy + wyOff * stepLocalY, cw, sh);
           }
         } else if (hasVertWave && !hasHorizWave) {
           for (let k = 0; k < numStrips; k++) {
             const sx = k * stripW;
             const sw = Math.min(cw - sx, stripW + 1.55);
             const vOff = stripOffsetsVert[k];
-            ctx.drawImage(layerCanvas, sx, 0, sw, ch, lx + sx + vOff * stepLocalX, ly + vOff * stepLocalY, sw, ch);
+            ctx.drawImage(atlas, sx, srcY, sw, ch, lx + sx + vOff * stepLocalX, ly + vOff * stepLocalY, sw, ch);
           }
         } else {
-          ctx.drawImage(layerCanvas, lx, ly);
+          ctx.drawImage(atlas, 0, srcY, cw, ch, lx, ly, cw, ch);
         }
       }
     }
@@ -984,6 +1060,7 @@
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     engine.resize(viewW, viewH, 360);
     initEnvironment();
+    buildStaticBackground();
   }
   window.addEventListener("resize", resize);
 
@@ -1045,8 +1122,10 @@
     requestAnimationFrame(frame);
   }
 
-  // 启动
+  // 启动：手机竖屏（宽度 < 640）默认 9 条，桌面保持 12 条；滑块范围仍为 5..25
+  const defaultFishCount = window.innerWidth < 640 ? 9 : 12;
+  rngCount.value = String(defaultFishCount);
   resize();
-  repopulate(12);
+  repopulate(defaultFishCount);
   requestAnimationFrame(frame);
 })();
