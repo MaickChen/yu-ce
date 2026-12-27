@@ -651,11 +651,13 @@
 
       let x = lerp(marginX, this.width - marginX, this.rng());
       let y = profile.isBottomLocked ? sandSurfaceY(x, this.height) - 4 : lerp(minY, maxY, this.rng());
+      if (!profile.isBottomLocked && profile.waterLayer === "bottom") y = sandSurfaceY(x, this.height) - 8;
       let z = lerp(this.depth * 0.16, this.depth * 0.84, this.rng());
 
       for (let attempt = 0; attempt < 24; attempt++) {
         const cx = lerp(marginX, this.width - marginX, this.rng());
-        const cy = profile.isBottomLocked ? sandSurfaceY(cx, this.height) - 4 : lerp(minY, maxY, this.rng());
+        let cy = profile.isBottomLocked ? sandSurfaceY(cx, this.height) - 4 : lerp(minY, maxY, this.rng());
+        if (!profile.isBottomLocked && profile.waterLayer === "bottom") cy = sandSurfaceY(cx, this.height) - 8;
         const cz = lerp(this.depth * 0.16, this.depth * 0.84, this.rng());
         let ok = true;
         for (let i = 0; i < this.fish.length; i++) {
@@ -742,7 +744,8 @@
         limbMode: (stack && stack.limbs && stack.limbs.mode) || null,
         limbJetReverse: !!(stack && stack.limbs && stack.limbs.jetReverse) || profile.speciesId === "yingwuluo",
         isSurfacing: false,
-        breathTimer: 5 + this.rng() * 8,
+        breathTimer: 10 + this.rng() * 6,
+        breathReturn: false,
         limbPhase: this.rng() * Math.PI * 2,
         limbJet: 0,
         frogKickTuck: 0,
@@ -919,7 +922,22 @@
       }
 
       // 常规五态状态机
-      if (prev === STATES.BURST) {
+      const bottomDweller = f.profile.waterLayer === "bottom" && !f.isSurfacing;
+      if (bottomDweller) {
+        // 底层生物：更多、更久地伏底静伏（HOVER 时下沉贴沙）
+        if (prev === STATES.BURST) {
+          f.state = STATES.GLIDE; f.stateTimer = 0.9 + this.rng() * 1.2;
+        } else if (prev === STATES.HOVER) {
+          if (r < 0.08) { f.state = STATES.BURST; f.stateTimer = 0.5 + this.rng() * 0.5; }
+          else { f.state = STATES.CRUISE; f.stateTimer = 1.8 + this.rng() * 2.6; }
+        } else if (r < 0.62) {
+          f.state = STATES.HOVER; f.stateTimer = 3.0 + this.rng() * 4.5;
+        } else if (r < 0.74) {
+          f.state = STATES.GLIDE; f.stateTimer = 1.0 + this.rng() * 1.4;
+        } else {
+          f.state = STATES.CRUISE; f.stateTimer = 2.0 + this.rng() * 3.0;
+        }
+      } else if (prev === STATES.BURST) {
         f.state = STATES.GLIDE;
         f.stateTimer = 1.1 + this.rng() * 1.5;
       } else if (prev === STATES.GLIDE) {
@@ -945,9 +963,6 @@
         f.speciesId === "hailiexi" ||
         f.speciesId === "lanhuanhaishe";
       if (f.isSurfacing) {
-        f.targetY = this.height * 0.12;
-      } else if (isAirBreather && r < 0.35) {
-        f.isSurfacing = true;
         f.targetY = this.height * 0.12;
       } else {
         f.targetY = lerp(this.height * f.profile.minYFrac, this.height * f.profile.maxYFrac, this.rng());
@@ -976,7 +991,7 @@
           if (f.breathTimer <= 0) {
             f.isSurfacing = true;
             f.targetY = this.height * 0.12;
-            f.breathTimer = 13 + this.rng() * 8;
+            f.breathTimer = 26 + this.rng() * 12;
           }
         }
 
@@ -1111,11 +1126,16 @@
         // ===== 分支 F：游动 / 脉动 / 潜游 / 滑翔 / 弹射 生物统一 3D 避让与导引 =====
         const nYaw = this.noise(f.noiseSeed + this.time * 0.22, i * 1.73 + 0.5);
         const nY = this.noise(f.noiseSeed + 31.7 + this.time * 0.18, i * 2.11 + 3.3);
-        let steerX = Math.cos(f.yaw + nYaw * 0.45);
-        let steerZ = Math.sin(f.yaw + nYaw * 0.45);
+        // 反向喷水头足类的实际行进方向是 yaw+π：巡游前向向量必须沿行进方向，
+        // 否则后面 desiredYaw 再加 π 会让目标朝向永远与当前 yaw 相差 π（锁死 TURN 折返）
+        const jetRevCruise = loc === LOCOMOTION.CEPHALOPOD_JET && f.limbJetReverse;
+        const travelYaw = jetRevCruise ? f.yaw + Math.PI : f.yaw;
+        let steerX = Math.cos(travelYaw + nYaw * 0.45);
+        let steerZ = Math.sin(travelYaw + nYaw * 0.45);
         let steerY = (f.targetY - f.y) * 0.012 + nY * 0.26;
 
-        const marginX = clamp(Math.max(100, p.avoidRadius * 2.2), 88, this.width * 0.28);
+        // 头足类提前开始避壁转向，避免混养时被邻体推到 x<35 的贴壁区
+        const marginX = clamp(Math.max(loc === LOCOMOTION.CEPHALOPOD_JET ? 150 : 100, p.avoidRadius * 2.2), 88, this.width * 0.28);
         const marginZ = clamp(Math.max(46, this.depth * 0.18), 36, this.depth * 0.3);
         let wallUrgency = 0;
 
@@ -1134,10 +1154,23 @@
           steerZ -= (1.4 + u * 3.0); wallUrgency = Math.max(wallUrgency, u * 0.8);
         }
 
-        if (f.isSurfacing && f.y <= this.height * 0.16) f.isSurfacing = false;
+        // 小飞象章鱼 / 吸血乌贼：缓慢巡游时保持左右横越，避免长时间沿纵深往返导致水平活动范围过窄
+        if ((f.speciesId === "xiaofeixiang" || f.speciesId === "xixuewuzei") && wallUrgency < 0.2) {
+          const tx = Math.cos(travelYaw);
+          steerX += (tx >= 0 ? 1 : -1) * 0.9;
+          steerZ *= 0.55;
+        }
+
+        if (f.isSurfacing && f.y <= this.height * 0.16) { f.isSurfacing = false; f.breathReturn = true; }
+        if (f.breathReturn && (f.isSurfacing || f.y >= this.height * p.minYFrac + 6)) f.breathReturn = false;
         const layerMinY = f.isSurfacing ? this.height * 0.10 : this.height * p.minYFrac;
         const layerMaxY = Math.min(this.height * p.maxYFrac, sandSurfaceY(f.x, this.height) - 6);
-        if (f.isSurfacing) steerY -= 1.85;
+        if (f.isSurfacing) steerY -= 4.6;
+        else if (f.breathReturn) {
+          // 换气后快速回到栖息水层
+          const homeY = this.height * (p.minYFrac + p.maxYFrac) * 0.5;
+          steerY += clamp((homeY - f.y) / 50, 0.6, 1) * 4.2;
+        }
         if (f.y < layerMinY) steerY += clamp((layerMinY - f.y) / 60, 0, 1) * 1.4;
         else if (f.y > layerMaxY) steerY -= clamp((f.y - layerMaxY) / 60, 0, 1) * 1.4;
 
@@ -1161,14 +1194,18 @@
             const push = Math.pow(clamp((minDist * 1.35 - dist) / (minDist * 1.35), 0, 1), 1.4);
             const inv = 1 / dist;
             sepX += dx * inv * push * 3.6;
-            sepY += dy * inv * push * 2.2;
+            let sepYi = dy * inv * push * 2.2;
+            // 底层生物：邻鱼避让不得把它们向上顶离沙底
+            if (p.waterLayer === "bottom" && sepYi < 0) sepYi *= 0.05;
+            sepY += sepYi;
             sepZ += dz * inv * push * 2.8;
             avoidUrgency = Math.max(avoidUrgency, push);
 
             if (dist < minDist * 0.78) {
               const corr = (minDist * 0.78 - dist) * 0.14;
               f.x += dx * inv * corr;
-              f.y += dy * inv * corr * 0.6;
+              const yCorr = dy * inv * corr * 0.6;
+              if (!(p.waterLayer === "bottom" && yCorr < 0)) f.y += yCorr;
               f.z += dz * inv * corr * 0.7;
             }
           }
@@ -1181,6 +1218,10 @@
         }
 
         steerX += sepX; steerY += sepY; steerZ += sepZ;
+        if (p.waterLayer === "bottom" && !f.isSurfacing) {
+          const restY = sandSurfaceY(f.x, this.height) - 8;
+          if (f.y < restY - 12) steerY += clamp((restY - f.y) / 70, 0.25, 1.3);
+        }
 
         if (schoolCount > 0 && wallUrgency < 0.35 && avoidUrgency < 0.35 && p.schoolAffinity > 0.25) {
           const cx = cohX / schoolCount - f.x;
@@ -1197,13 +1238,14 @@
         const isJetRevSteer = loc === LOCOMOTION.CEPHALOPOD_JET && f.limbJetReverse;
         const desiredYaw = isJetRevSteer ? wrapAngle(Math.atan2(steerZ, steerX) + Math.PI) : Math.atan2(steerZ, steerX);
         const yawDiff = wrapAngle(desiredYaw - f.yaw);
-        if ((wallUrgency > 0.25 || avoidUrgency > 0.45 || Math.abs(yawDiff) > 0.65) && f.state !== STATES.BURST) {
+        // 头足类转向更缓，只有明显改向（>1.2 rad）才标记 TURN，避免混养避让时频繁挂 TURN 标签
+        if ((wallUrgency > 0.25 || avoidUrgency > 0.45 || Math.abs(yawDiff) > (loc === LOCOMOTION.CEPHALOPOD_JET ? 1.2 : 0.65)) && f.state !== STATES.BURST) {
           if (f.state !== STATES.TURN && loc !== LOCOMOTION.JELLYFISH_PULSE && loc !== LOCOMOTION.OTTER_SURFACE) {
             f.state = STATES.TURN;
             f.stateTimer = Math.max(0.55, Math.min(1.4, Math.abs(yawDiff) / Math.max(0.5, p.turnRate) + 0.35));
           }
         }
-        const maxTurn = p.turnRate * (wallUrgency > 0.55 ? 1.45 : 1.0);
+        const maxTurn = p.turnRate * (wallUrgency > 0.55 ? 1.45 : 1.0) * (loc === LOCOMOTION.CEPHALOPOD_JET && wallUrgency > 0.25 ? 1.8 : 1);
         const desiredYawVel = clamp(yawDiff * 2.4, -maxTurn, maxTurn);
         f.yawVel = lerp(f.yawVel, desiredYawVel, clamp(effDt * 6.5, 0, 1));
         if (loc === LOCOMOTION.CEPHALOPOD_JET) {
@@ -1315,7 +1357,8 @@
         const horizSpeed = Math.max(loc === LOCOMOTION.FLATFISH_UNDULATE && f.state === STATES.HOVER ? 0.5 : 4, f.speed);
         f.vx = Math.cos(f.yaw) * horizSpeed * dirSign;
         f.vz = Math.sin(f.yaw) * horizSpeed * dirSign;
-        const maxVy = Math.max(18, p.baseSpeed * 0.42);
+        let maxVy = Math.max(18, p.baseSpeed * 0.42);
+        if (f.isSurfacing || f.breathReturn) maxVy = Math.max(maxVy, Math.min(this.height * 0.16, 96));
         const targetVy = clamp(steerY * Math.max(24, p.baseSpeed) * 0.45, -maxVy, maxVy);
         f.vy = lerp(f.vy, targetVy, clamp(effDt * 3.0, 0, 1));
 
@@ -1369,7 +1412,12 @@
         if (p.wingAmp > 0) {
           const wFreq = p.waveFreq * clamp(0.75 + speedRatio * 0.4, 0.6, 1.5);
           f.wingPhase = (f.wingPhase + wFreq * effDt * Math.PI * 2 * 0.34) % (Math.PI * 200);
-          f.wingAmp = p.wingAmp;
+          let targetWingAmp = p.wingAmp;
+          if (loc === LOCOMOTION.RAY_FLAP && p.waterLayer === "bottom" && f.state === STATES.HOVER) {
+            const sandGap = sandSurfaceY(f.x, this.height) - f.y;
+            if (sandGap < 30) targetWingAmp = Math.min(p.wingAmp, 0.15); // 伏沙静伏时收翼
+          }
+          f.wingAmp = lerp(f.wingAmp, targetWingAmp, clamp(effDt * 5.0, 0, 1));
         }
 
         // 胸鳍 / 背鳍划水（巡游交替慢划、悬停快扇平衡、冲刺贴身收起、转弯内张外收、海马背鳍高频快扇）

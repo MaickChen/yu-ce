@@ -567,7 +567,7 @@
 
     const vertSpan = L * layerStep;
     // Use occupied body/silhouette span without letting tall narrow vertical fins dwarf body length
-    const maxSpan = Math.max(extX, extY * 0.85, vertSpan * 0.72, 28);
+    const maxSpan = Math.max(extX, extY * 0.85, vertSpan * 0.96, 28);
     const out = {
       id: speciesId,
       minX,

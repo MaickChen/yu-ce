@@ -186,6 +186,159 @@ async function main() {
     srv.close();
   }
 
+  // ===== 7. Batch 1.1 hotfix assertions =====
+  const sandY = (x, h) => h * 0.895 + Math.sin(x * 0.0045) * 14 + Math.cos(x * 0.011 + 1.2) * 7;
+  const wrapA = (a) => { while (a > Math.PI) a -= Math.PI * 2; while (a < -Math.PI) a += Math.PI * 2; return a; };
+  function simStats(ids, seconds, seed, W = 1200, H = 700) {
+    const eng = new ctx.YuceSwimEngine.SwimEngine({ width: W, height: H, depth: 360, seed });
+    for (const id of ids) eng.addFish(spById[id], ctx.YUCE_STACK_BY_ID[id]);
+    const S = {};
+    for (const f of eng.fish) S[f.speciesId] = { n: 0, turn: 0, wall: 0, surf: 0, transit: 0, minY: 1, sandSum: 0, sandMax: 0, minX: 1e9, maxX: -1e9, fwd: 0, mv: 0, spd: 0, hover: 0, wingHoverNear: 0, wingHoverNearN: 0, bottom: 0 };
+    for (let t = 0; t < Math.round(seconds * 60); t++) {
+      eng.step(1 / 60);
+      for (const f of eng.fish) {
+        const s = S[f.speciesId]; if (!s) continue;
+        s.n++;
+        if (f.state === "TURN") s.turn++;
+        if (f.x < 35 || f.x > W - 35) s.wall++;
+        if (f.isSurfacing) s.surf++;
+        if (f.isSurfacing || f.breathReturn) s.transit++;
+        const yf = f.y / H; s.minY = Math.min(s.minY, yf); if (yf > 0.75) s.bottom++;
+        const sd = sandY(f.x, H) - f.y; s.sandSum += sd; s.sandMax = Math.max(s.sandMax, sd);
+        s.minX = Math.min(s.minX, f.x); s.maxX = Math.max(s.maxX, f.x);
+        s.spd += f.speed;
+        if (f.state === "HOVER") { s.hover++; if (sd < 30) { s.wingHoverNear += f.wingAmp; s.wingHoverNearN++; } }
+        const v = Math.hypot(f.vx, f.vz);
+        if (v > 3) { s.mv++; const rev = f.limbJetReverse ? -1 : 1; if ((Math.cos(f.yaw) * rev * f.vx + Math.sin(f.yaw) * rev * f.vz) / v > 0.5) s.fwd++; }
+      }
+    }
+    return S;
+  }
+  console.log("\n7. Batch 1.1 Hotfix assertions:");
+
+  // 7a. Cephalopods: solo 15s turn% < 35, wall 0, mantle/shell-first; plus mixed 16-ceph tank wall 0
+  const cephAll = ["youyu", "ruansi", "xiaoguan", "jinwuzei", "wuzhenwuzei", "hubanwuzei", "erwuzei", "yinghuoyou", "dawangwuzei", "duanshao", "changshao", "lanhuanzhangyu", "zhenshao", "xixuewuzei", "xiaofeixiang", "yingwuluo"];
+  const revIds = cephAll.filter((id) => !["dawangwuzei", "zhenshao"].includes(id));
+  for (const id of cephAll) {
+    let turn = 0, wall = 0, n = 0, fwd = 0, mv = 0;
+    for (const seed of [42, 7, 123, 2026]) {
+      const S = simStats([id], 15, seed)[id];
+      turn += S.turn; wall += S.wall; n += S.n; fwd += S.fwd; mv += S.mv;
+    }
+    const turnPct = +(100 * turn / n).toFixed(1), wallPct = +(100 * wall / n).toFixed(1), fwdPct = +(100 * fwd / Math.max(1, mv)).toFixed(1);
+    console.log("   solo15", id.padEnd(15), "turn%=" + turnPct, "wall%=" + wallPct, "mantleFirst%=" + fwdPct);
+    if (revIds.includes(id) && turnPct >= 35) failures.push("Cephalopod TURN loop: " + id + " turn% " + turnPct);
+    if (wallPct > 0) failures.push("Cephalopod wall contact (solo): " + id + " " + wallPct + "%");
+    if (fwdPct < 99) failures.push("Cephalopod not mantle/shell-first: " + id + " " + fwdPct + "%");
+  }
+  const mixSeeds = [42, 7, 123, 2026, 555, 9];
+  const mixTurn = {}, mixN = {};
+  for (const seed of mixSeeds) {
+    const S = simStats(cephAll, 15, seed);
+    for (const id of cephAll) {
+      const wallPct = +(100 * S[id].wall / S[id].n).toFixed(1);
+      const turnPct = +(100 * S[id].turn / S[id].n).toFixed(1);
+      mixTurn[id] = (mixTurn[id] || 0) + S[id].turn; mixN[id] = (mixN[id] || 0) + S[id].n;
+      if (seed === 42) console.log("   mixed15 seed42", id.padEnd(15), "turn%=" + turnPct, "wall%=" + wallPct);
+      if (wallPct > 0) failures.push("Cephalopod wall contact (mixed seed " + seed + "): " + id + " " + wallPct + "%");
+    }
+  }
+  for (const id of revIds) {
+    const t = +(100 * mixTurn[id] / mixN[id]).toFixed(1);
+    console.log("   mixed15 avg(" + mixSeeds.length + " seeds)", id.padEnd(15), "turn%=" + t);
+    if (t >= 35) failures.push("Cephalopod mixed avg turn% >= 35: " + id + " " + t);
+  }
+
+  // 7b. xiaofeixiang / xixuewuzei 60s horizontal span > 450
+  for (const id of ["xiaofeixiang", "xixuewuzei"]) {
+    const spans = [42, 7, 123, 2026].map((seed) => { const S = simStats([id], 60, seed)[id]; return Math.round(S.maxX - S.minX); });
+    console.log("   solo60", id.padEnd(15), "xSpan=" + spans.join("/"));
+    if (Math.min(...spans) <= 450) failures.push(id + " 60s horizontal span <= 450: " + spans.join("/"));
+  }
+
+  // 7c. haima rendered height <= 85 and sizeScale chain monotonic
+  function extentOf(st) {
+    const W = st.width, Hh = st.height, L = st.layers;
+    const ls = typeof st.layerStep === "number" && st.layerStep > 0 ? st.layerStep : 1;
+    let minX = W, maxX = -1, minY = Hh, maxY = -1;
+    for (let z = 0; z < L; z++) { const sl = st.slices[z]; for (let y = 0; y < Hh; y++) { const row = sl[y]; for (let x = 0; x < W; x++) { const ch = row[x]; if (ch !== "." && st.palette[ch]) { minX = Math.min(minX, x); maxX = Math.max(maxX, x); minY = Math.min(minY, y); maxY = Math.max(maxY, y); } } } }
+    const fd = st.fins && st.fins.palette ? st.fins : null;
+    if (fd) { const flut = !!(fd.dorsal && fd.dorsal.flutter); for (const pn of ["dorsal", "caudal", "anal", "pelvic"]) { if (pn === "dorsal" && flut) continue; const part = fd[pn]; if (!part || !Array.isArray(part.layers)) continue; for (const fl of part.layers) { if (fl.z < 0 || fl.z >= L) continue; for (let ry = 0; ry < fl.rows.length; ry++) { const rs = fl.rows[ry]; for (let rx = 0; rx < rs.length; rx++) { const ch = rs[rx]; if (ch === "." || !fd.palette[ch]) continue; const fx = fl.x0 + rx, fy = fl.y0 + ry; minX = Math.min(minX, fx); maxX = Math.max(maxX, fx); minY = Math.min(minY, fy); maxY = Math.max(maxY, fy); } } } } }
+    if (maxX < minX) { minX = 0; maxX = W - 1; minY = 0; maxY = Hh - 1; }
+    return { extX: maxX - minX + 1, extY: maxY - minY + 1, vertSpan: L * ls };
+  }
+  function rendered(id) {
+    const st = ctx.YUCE_STACK_BY_ID[id];
+    const p = ctx.YuceSwimEngine.deriveSpeciesProfile(spById[id], st);
+    const e = extentOf(st);
+    const maxSpan = Math.max(e.extX, e.extY * 0.85, e.vertSpan * 0.96, 28);
+    const px = (94 * p.sizeScale) / maxSpan;
+    return { len: e.extX * px, h: e.vertSpan * px, span: Math.max(e.extX, e.vertSpan) * px, scale: p.sizeScale };
+  }
+  const hm = rendered("haima"), ld = rendered("landiao");
+  console.log("   haima rendered H=" + hm.h.toFixed(1) + "px span=" + hm.span.toFixed(1) + "px | landiao len=" + ld.len.toFixed(1) + "px | caohailong H=" + rendered("caohailong").h.toFixed(1) + " yehailong H=" + rendered("yehailong").h.toFixed(1));
+  if (hm.h > 85) failures.push("haima rendered height > 85: " + hm.h.toFixed(1));
+  if (hm.span >= ld.len) failures.push("haima not smaller than landiao");
+  const chain = ["haiguazi", "huaxixie", "pangpi", "haima", "sanyousuozi", "landiao", "haita", "jugusheyu", "lanjing"];
+  let prevScale = 0;
+  for (const id of chain) { const r = rendered(id); if (r.scale < prevScale) failures.push("sizeScale inversion at " + id); prevScale = r.scale; }
+  console.log("   scale chain 94*sizeScale:", chain.map((id) => id + "=" + (94 * rendered(id).scale).toFixed(1)).join(" "));
+
+  // 7d. 12-fish mixed tank benthic sand gap
+  const mix = ["kongyao", "chihong", "baowenyao", "duobaoyu", "daxiyangbimu", "shiban", "landiao", "gongzixiaochou", "haima", "tiyu", "hezhenyu", "lvhaigui"].filter((id) => spById[id] && ctx.YUCE_STACK_BY_ID[id]);
+  for (const seed of [42, 7, 123, 2026]) {
+    const S = simStats(mix, 60, seed);
+    for (const id of ["kongyao", "chihong", "baowenyao", "duobaoyu", "daxiyangbimu", "shiban"]) {
+      const avg = S[id].sandSum / S[id].n;
+      if (seed === 42) console.log("   mix" + mix.length + " seed42", id.padEnd(14), "sandAvg=" + avg.toFixed(1) + "px", "max=" + S[id].sandMax.toFixed(1) + "px");
+      if (avg > 30) failures.push("Mixed benthic lifted off sand: " + id + " seed " + seed + " avg " + avg.toFixed(1));
+    }
+  }
+  for (const id of ["kongyao", "chihong", "baowenyao"]) {
+    const S = simStats([id], 120, 42)[id];
+    const w = S.wingHoverNear / Math.max(1, S.wingHoverNearN);
+    console.log("   ray", id.padEnd(14), "hoverNearSand wingAmp avg=" + w.toFixed(2), "hoverFrames=" + S.hover);
+    if (S.wingHoverNearN > 0 && w > 0.35) failures.push(id + " wing not folded on sand hover: " + w.toFixed(2));
+  }
+
+  // 7e. air breathers: surfacing fraction < 25%, still reach surface
+  for (const id of ["hailiexi", "lvhaigui", "honghaigui", "hainiu", "lanhuanhaishe", "daimao"]) {
+    let surf = 0, transit = 0, n = 0, minY = 1, bottom = 0;
+    for (const seed of [42, 7, 123]) { const S = simStats([id], 120, seed)[id]; surf += S.surf; transit += S.transit; n += S.n; minY = Math.min(minY, S.minY); bottom += S.bottom; }
+    const surfPct = +(100 * surf / n).toFixed(1), trPct = +(100 * transit / n).toFixed(1);
+    console.log("   air120", id.padEnd(14), "surfacing%=" + surfPct, "incl.return%=" + trPct, "minY=" + minY.toFixed(3), "bottomLayer%=" + (100 * bottom / n).toFixed(1));
+    if (surfPct >= 25) failures.push(id + " surfacing fraction >= 25%: " + surfPct);
+    if (minY > 0.16) failures.push(id + " did not reach surface: " + minY.toFixed(3));
+  }
+
+  // 7f. strong benthic / eels / schooling / deep-sea overrides
+  for (const id of ["huangsang", "qingshiyu", "shiyouyu", "shatangli", "banweixiahu", "nianyu", "qingdaofu", "zhonghuabie", "chanchu", "niqiu", "huangshan", "ribenmanli", "hongweishao"]) {
+    const S = simStats([id], 60, 42)[id];
+    const avg = S.sandSum / S.n;
+    console.log("   benthic60", id.padEnd(14), "sandAvg=" + avg.toFixed(1) + "px", "hover%=" + (100 * S.hover / S.n).toFixed(1));
+    if (avg >= 22) failures.push(id + " avg sandDelta >= 22: " + avg.toFixed(1));
+  }
+  for (const id of ["feiyu", "qiudaoyu", "shadingyu", "tiyu", "leiyu", "sishishen", "jinchang", "wuchang", "xukechang"]) {
+    const p = ctx.YuceSwimEngine.deriveSpeciesProfile(spById[id], ctx.YUCE_STACK_BY_ID[id]);
+    const S = simStats([id], 60, 42)[id];
+    if (p.locomotion !== "FISH_FAST_CRUISE") failures.push(id + " not FISH_FAST_CRUISE");
+    if (S.hover > 0) failures.push(id + " still hovers");
+  }
+  console.log("   schooling pelagics: all FISH_FAST_CRUISE, hover frames 0 checked");
+  for (const id of ["yingwuluo", "tongyanyu", "yinfuyu", "jianyayu", "shenhaikuiyu", "heijukouyu", "sengmaoshuimu"]) {
+    const S = simStats([id], 60, 42)[id];
+    console.log("   deep60", id.padEnd(14), "avgSpd=" + (S.spd / S.n).toFixed(1), "minY=" + S.minY.toFixed(3));
+    if (id !== "sengmaoshuimu" && S.spd / S.n > 30) failures.push(id + " too fast");
+  }
+  {
+    const S = simStats(["sengmaoshuimu"], 60, 42).sengmaoshuimu;
+    const eng = new ctx.YuceSwimEngine.SwimEngine({ width: 1200, height: 700, depth: 360, seed: 42 });
+    eng.addFish(spById.sengmaoshuimu, ctx.YUCE_STACK_BY_ID.sengmaoshuimu);
+    let sum = 0; for (let t = 0; t < 3600; t++) { eng.step(1 / 60); sum += eng.fish[0].y / 700; }
+    console.log("   sengmaoshuimu avgY=" + (sum / 3600).toFixed(3));
+    if (sum / 3600 > 0.19) failures.push("sengmaoshuimu not at surface");
+  }
+
   console.log("\n=== BATCH 1 SUMMARY ===");
   if (failures.length) {
     console.log("FAILURES:", failures);
