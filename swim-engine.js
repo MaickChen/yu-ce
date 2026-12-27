@@ -353,7 +353,7 @@
         waterLayer = isBenthicOctopus ? "bottom" : "mid";
         minYFrac = isBenthicOctopus ? 0.74 : 0.25;
         maxYFrac = isBenthicOctopus ? 0.895 : 0.74;
-        baseSpeed = isBenthicOctopus ? 24 : 52;
+        baseSpeed = isBenthicOctopus ? 34 : 52;
         burstMult = 2.4; turnRate = 1.6;
         waveAmp = 0.05; waveFreq = 3.0; pectoralFreq = 4.8; schoolAffinity = 0.45;
         break;
@@ -530,6 +530,59 @@
   }
 
   // ---------- 主引擎类 ----------
+  function limbCycleU(phase) {
+    const twoPi = Math.PI * 2;
+    return (((phase % twoPi) + twoPi) % twoPi) / twoPi;
+  }
+
+  // 关节肢体运动学：所有带 st.limbs 的生物都必须走到这里（包括螃蟹/底栖提前 continue 的分支）
+  function updateLimbs(f, effDt) {
+    if (!f.limbMode) return;
+    if (f.limbMode === "crab") {
+      const moving = f.speed > 1.0 && f.state !== STATES.HOVER;
+      const stepHz = moving ? 3.2 + f.speed * 0.12 : 0.75;
+      f.limbPhase = (f.limbPhase + stepHz * effDt * Math.PI * 2) % (Math.PI * 400);
+    } else if (f.limbMode === "frog") {
+      const kickHz = f.state === STATES.BURST ? 2.1 : f.state === STATES.HOVER ? 0.85 : 1.45;
+      f.limbPhase = (f.limbPhase + kickHz * effDt * Math.PI * 2) % (Math.PI * 400);
+      const u = limbCycleU(f.limbPhase);
+      let tuck = 0, ext = 0;
+      if (u < 0.30) {
+        tuck = Math.sin((u / 0.30) * Math.PI * 0.5);
+        ext = 0;
+      } else if (u < 0.56) {
+        const t = (u - 0.30) / 0.26;
+        tuck = 1 - t;
+        ext = Math.sin(t * Math.PI);
+      } else {
+        tuck = 0;
+        ext = 0.14 * (1 - (u - 0.56) / 0.44);
+      }
+      f.frogKickTuck = tuck;
+      f.frogKickExtend = ext;
+    } else if (f.limbMode === "octopus" || f.limbMode === "squid") {
+      const armHz = f.state === STATES.BURST ? 2.6 : 1.7;
+      f.limbPhase = (f.limbPhase + armHz * effDt * Math.PI * 2) % (Math.PI * 400);
+      const u = limbCycleU(f.pulsePhase || 0);
+      let targetJet = 0;
+      if (u < 0.28) {
+        targetJet = 0.95;
+      } else if (u < 0.65) {
+        const t = (u - 0.28) / 0.37;
+        targetJet = 0.95 + (0.15 - 0.95) * t;
+      } else {
+        const t = (u - 0.65) / 0.35;
+        targetJet = 0.15 * (1 - t);
+      }
+      const rate = u < 0.28 ? 14 : 5.5;
+      f.limbJet = lerp(f.limbJet, targetJet, clamp(effDt * rate, 0, 1));
+    } else if (f.limbMode === "shrimp") {
+      const rowHz = f.state === STATES.BURST ? 4.5 : 2.5 + f.speed * 0.04;
+      f.limbPhase = (f.limbPhase + rowHz * effDt * Math.PI * 2) % (Math.PI * 400);
+      f.limbJet = lerp(f.limbJet, f.state === STATES.BURST ? 1.0 : 0.0, clamp(effDt * 8.0, 0, 1));
+    }
+  }
+
   class SwimEngine {
     constructor(opts) {
       const cfg = opts || {};
@@ -906,6 +959,7 @@
           f.swayAngle = Math.sin(this.time * 1.45 + f.noiseSeed) * 0.13;
           f.pulseScaleX = 1.0 + Math.sin(this.time * 1.1 + f.noiseSeed) * 0.035;
           f.pulseScaleY = 1.0 - Math.sin(this.time * 1.1 + f.noiseSeed) * 0.04;
+          updateLimbs(f, effDt);
           sc[f.state]++;
           continue;
         }
@@ -924,6 +978,7 @@
           const targetBuried = scared ? 0.86 : 0.42;
           f.buriedRatio = lerp(f.buriedRatio, targetBuried, clamp(effDt * (scared ? 5.5 : 1.6), 0, 1));
           f.swayAngle = Math.sin(this.time * 1.9 + f.noiseSeed) * (scared ? 0.04 : 0.16);
+          updateLimbs(f, effDt);
           sc[f.state]++;
           continue;
         }
@@ -948,6 +1003,7 @@
             f.y = lerp(f.y, floorY, clamp(effDt * 6, 0, 1));
             f.pulseScaleY = 1.0;
           }
+          updateLimbs(f, effDt);
           sc[f.state]++;
           continue;
         }
@@ -984,6 +1040,7 @@
           f.z = clamp(f.z + f.vz * effDt, 24, this.depth - 24);
           f.y = sandSurfaceY(f.x, this.height) - 4;
           f.crawlBob = f.speed > 2 ? Math.abs(Math.sin(this.time * 10 + f.noiseSeed)) * 2.2 : 0;
+          updateLimbs(f, effDt);
           sc[f.state]++;
           continue;
         }
@@ -1017,6 +1074,7 @@
           } else {
             f.pulseScaleX = 1.0; f.pulseScaleY = 1.0;
           }
+          updateLimbs(f, effDt);
           sc[f.state]++;
           continue;
         }
@@ -1116,6 +1174,10 @@
         const maxTurn = p.turnRate * (wallUrgency > 0.55 ? 1.45 : 1.0);
         const desiredYawVel = clamp(yawDiff * 2.4, -maxTurn, maxTurn);
         f.yawVel = lerp(f.yawVel, desiredYawVel, clamp(effDt * 6.5, 0, 1));
+        if (loc === LOCOMOTION.CEPHALOPOD_JET) {
+          const uJet = limbCycleU(f.pulsePhase || 0);
+          if (uJet < 0.45) f.yawVel *= 0.10; // 喷水与滑行前段锁航向，直线冲刺
+        }
         f.yaw = wrapAngle(f.yaw + f.yawVel * effDt);
 
         // 按模态与状态计算目标速度与专属运动输出
@@ -1166,14 +1228,29 @@
           }
           f.crawlBob = f.state === STATES.CRUISE ? Math.abs(Math.sin(this.time * 8 + f.noiseSeed)) * 1.6 : 0;
         } else if (loc === LOCOMOTION.CEPHALOPOD_JET) {
-          // 头足类一喷一滑
-          f.pulsePhase = (f.pulsePhase + 2.6 * effDt) % (Math.PI * 200);
-          const jet = Math.max(0, Math.sin(f.pulsePhase));
-          f.pulseScaleX = 1.0 + jet * 0.07;
-          f.pulseScaleY = 1.0 - jet * 0.07;
-          targetSpeed = p.baseSpeed * (0.38 + jet * 1.15);
-          if (f.state === STATES.BURST) targetSpeed *= 1.5;
-          else if (f.state === STATES.HOVER) targetSpeed *= 0.25;
+          // 喷水冲刺 → 直线滑行 → 触手散开恢复。周期约 2.4s
+          const period = 2.4;
+          f.pulsePhase = (f.pulsePhase + (Math.PI * 2 / period) * effDt) % (Math.PI * 200);
+          const u = limbCycleU(f.pulsePhase);
+          const peakMult = f.limbMode === "octopus" ? 2.5 : 2.3;
+          let jet = 0;
+          if (u < 0.28) {
+            jet = Math.sin((u / 0.28) * Math.PI);
+            targetSpeed = p.baseSpeed * (0.55 + jet * (peakMult - 0.55));
+            speedLerp = 9.0;
+          } else if (u < 0.65) {
+            jet = 0;
+            targetSpeed = p.baseSpeed * 0.28;
+            speedLerp = 2.2;
+          } else {
+            jet = 0;
+            targetSpeed = p.baseSpeed * 0.18;
+            speedLerp = 2.0;
+          }
+          f.pulseScaleX = 1.0 + jet * 0.12;
+          f.pulseScaleY = 1.0 - jet * 0.11;
+          // 鱿鱼外套膜尖端在 -x、触手在 +x：喷水时外套膜朝前，速度反向
+          if (f.limbMode === "squid") reverseVel = true;
         } else {
           if (f.state === STATES.BURST) { targetSpeed = p.baseSpeed * p.burstMult; speedLerp = 5.5; }
           else if (f.state === STATES.GLIDE) { targetSpeed = p.baseSpeed * 0.46; speedLerp = 1.6; }
@@ -1181,6 +1258,13 @@
           else if (f.state === STATES.TURN) { targetSpeed = p.baseSpeed * 0.78; speedLerp = 2.8; }
         }
 
+        if (f.limbMode === "frog") {
+          const ext = f.frogKickExtend || 0;
+          const tuck = f.frogKickTuck || 0;
+          targetSpeed = Math.max(4, targetSpeed) * (0.38 + ext * 1.85);
+          if (tuck > 0.45) targetSpeed *= 0.72;
+          speedLerp = ext > 0.35 ? 8.0 : 2.6;
+        }
         f.targetSpeed = targetSpeed;
         f.speed = lerp(f.speed, targetSpeed, clamp(effDt * speedLerp, 0, 1));
 
@@ -1354,41 +1438,7 @@
         f.pectoralLeftFlare = lerp(f.pectoralLeftFlare, targetLeftFlare, finLerp);
         f.pectoralRightFlare = lerp(f.pectoralRightFlare, targetRightFlare, finLerp);
 
-        // 关节肢体与柔性触手运动学（螃蟹迈步、青蛙蛙泳蹬腿、章鱼/鱿鱼触手喷水收拢与散开、虾划水与长须摆动）
-        if (f.limbMode) {
-          if (f.limbMode === "crab") {
-            const stepHz = f.speed > 1.5 ? 2.4 + f.speed * 0.08 : 0.45;
-            f.limbPhase = (f.limbPhase + stepHz * effDt * Math.PI * 2) % (Math.PI * 400);
-          } else if (f.limbMode === "frog") {
-            const kickHz = f.state === STATES.BURST ? 2.1 : f.state === STATES.HOVER ? 0.5 : 1.35;
-            f.limbPhase = (f.limbPhase + kickHz * effDt * Math.PI * 2) % (Math.PI * 400);
-            const u = (((f.limbPhase % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2)) / (Math.PI * 2);
-            let tuck = 0, ext = 0;
-            if (u < 0.30) {
-              tuck = Math.sin((u / 0.30) * Math.PI * 0.5);
-              ext = 0;
-            } else if (u < 0.56) {
-              const t = (u - 0.30) / 0.26;
-              tuck = 1 - t;
-              ext = Math.sin(t * Math.PI);
-            } else {
-              tuck = 0;
-              ext = 0.14 * (1 - (u - 0.56) / 0.44);
-            }
-            f.frogKickTuck = tuck;
-            f.frogKickExtend = ext;
-          } else if (f.limbMode === "octopus" || f.limbMode === "squid") {
-            const armHz = f.state === STATES.BURST ? 2.6 : 1.55;
-            f.limbPhase = (f.limbPhase + armHz * effDt * Math.PI * 2) % (Math.PI * 400);
-            const pulseJet = Math.pow(Math.max(0, Math.sin(f.pulsePhase || 0)), 2);
-            const targetJet = f.state === STATES.BURST ? 0.94 : f.state === STATES.HOVER ? 0.06 : clamp(pulseJet * 0.88, 0.08, 0.90);
-            f.limbJet = lerp(f.limbJet, targetJet, clamp(effDt * 6.5, 0, 1));
-          } else if (f.limbMode === "shrimp") {
-            const rowHz = f.state === STATES.BURST ? 4.5 : 2.5 + f.speed * 0.04;
-            f.limbPhase = (f.limbPhase + rowHz * effDt * Math.PI * 2) % (Math.PI * 400);
-            f.limbJet = lerp(f.limbJet, f.state === STATES.BURST ? 1.0 : 0.0, clamp(effDt * 8.0, 0, 1));
-          }
-        }
+        updateLimbs(f, effDt);
 
         sc[f.state] = (sc[f.state] || 0) + 1;
       }

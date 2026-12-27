@@ -61,7 +61,7 @@ function buildCrabLimbs(st, origSlices) {
     for (let i = 0; i < legConfigs.length; i++) {
       const c = legConfigs[i];
       const seg1 = kit.makeCapsuleSeg(c.len1, 1.8, 1.3, { ch: "a", edgeCh: "c" });
-      const seg2 = kit.makeCapsuleSeg(c.len2, 1.3, 0.7, { ch: "d", edgeCh: "c", bendAmp: 0.22, phaseLag: 0.6 });
+      const seg2 = kit.makeCapsuleSeg(c.len2, 1.3, 0.7, { ch: "d", edgeCh: "c", bendAmp: 0.34, phaseLag: 0.6 });
       parts.push({
         kind: "leg",
         side,
@@ -70,7 +70,7 @@ function buildCrabLimbs(st, origSlices) {
         anchorY: 37.5 + side * c.ayOff,
         anchorZ: 6.5,
         restAngle: side * c.rest,
-        sweepAmp: 0.28,
+        sweepAmp: 0.36,
         extendAmp: 0.0,
         phaseOffset: c.phase,
         thickness: 2,
@@ -252,12 +252,12 @@ function buildSquidLimbs(st, origSlices) {
   const parts = [];
   // 6 shorter undulating arms + 2 longer feeding tentacles at x=46.5, centerline y=16.5
   const armSpecs = [
-    { ayOff: -3.2, rest: -0.44, jet: -0.14, phase: 0.0, len1: 7, len2: 7, r0: 1.3 },
-    { ayOff: -2.0, rest: -0.24, jet: -0.08, phase: 0.8, len1: 8, len2: 8, r0: 1.4 },
-    { ayOff: -0.8, rest: -0.09, jet: -0.03, phase: 1.6, len1: 11, len2: 11, r0: 1.3, long: true }, // long feeding tentacle
-    { ayOff:  0.8, rest:  0.09, jet:  0.03, phase: 2.4, len1: 11, len2: 11, r0: 1.3, long: true }, // long feeding tentacle
-    { ayOff:  2.0, rest:  0.24, jet:  0.08, phase: 3.2, len1: 8, len2: 8, r0: 1.4 },
-    { ayOff:  3.2, rest:  0.44, jet:  0.14, phase: 4.0, len1: 7, len2: 7, r0: 1.3 },
+    { ayOff: -3.2, rest: -0.92, jet: -0.08, phase: 0.0, len1: 7, len2: 7, r0: 1.3 },
+    { ayOff: -2.0, rest: -0.58, jet: -0.05, phase: 0.8, len1: 8, len2: 8, r0: 1.4 },
+    { ayOff: -0.8, rest: -0.28, jet: -0.02, phase: 1.6, len1: 11, len2: 11, r0: 1.3, long: true }, // long feeding tentacle
+    { ayOff:  0.8, rest:  0.28, jet:  0.02, phase: 2.4, len1: 11, len2: 11, r0: 1.3, long: true }, // long feeding tentacle
+    { ayOff:  2.0, rest:  0.58, jet:  0.05, phase: 3.2, len1: 8, len2: 8, r0: 1.4 },
+    { ayOff:  3.2, rest:  0.92, jet:  0.08, phase: 4.0, len1: 7, len2: 7, r0: 1.3 },
   ];
   for (let i = 0; i < armSpecs.length; i++) {
     const a = armSpecs[i];
@@ -333,7 +333,7 @@ function buildShrimpLimbs(st, origSlices) {
       anchorY: 22.5 + side * 2.2,
       anchorZ: 8.5,
       restAngle: side * 0.52, // graceful forward-outward sweep
-      sweepAmp: 0.28,
+      sweepAmp: 0.36,
       extendAmp: 0.0,
       phaseOffset: side > 0 ? 0 : 0.7,
       thickness: 1,
