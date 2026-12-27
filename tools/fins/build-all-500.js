@@ -948,6 +948,8 @@ function main() {
   }
   if (invalid > 0) throw new Error("Validation failed on " + invalid + " species!");
 
+  // QA Batch 2 cleanup (duplicate pectoral overlays, sperm whale dorsal, static crustacean remnants)
+  require("../qa-batch2-fix.js").applyBatch2(stacks);
   kit.writeCompactStackData(STACK_PATH, stacks);
 
   console.log("=== ALL 500 SPECIES FIN BUILD COMPLETE ===");
