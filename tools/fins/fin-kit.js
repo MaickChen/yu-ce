@@ -294,6 +294,7 @@ function writeCompactStackData(filePath, stacks) {
     if (st.conservation) o.conservation = true;
     if (st.layerStep != null) o.layerStep = st.layerStep;
     if (st.fins) o.fins = st.fins;
+    if (st.limbs) o.limbs = st.limbs;
     return o;
   });
 
@@ -329,6 +330,7 @@ function writeCompactStackData(filePath, stacks) {
     "    if (o.conservation) st.conservation = true;",
     "    if (o.layerStep != null) st.layerStep = o.layerStep;",
     "    if (o.fins) st.fins = o.fins;",
+    "    if (o.limbs) st.limbs = o.limbs;",
     "    return st;",
     "  });",
     "  var BY_ID = {};",

@@ -1014,6 +1014,11 @@
         baseAngle = part.restAngle + sway * part.sweepAmp + (f.turnBend || 0) * 0.25;
         const bAmp = part.segments[1] ? part.segments[1].bendAmp : 0.4;
         seg2Bend = Math.sin(ph * 0.42 + part.phaseOffset - 1.0) * bAmp + (f.turnBend || 0) * 0.22;
+      } else if (part.kind === "claw") { // shrimp-claw-handled
+        const sway = Math.sin(ph * 0.35 + part.phaseOffset);
+        baseAngle = part.restAngle + sway * part.sweepAmp * (1 - jet * 0.6) - part.side * jet * 0.22;
+        const bAmp = part.segments[1] ? part.segments[1].bendAmp : 0.18;
+        seg2Bend = Math.cos(ph * 0.35 + part.phaseOffset) * bAmp;
       }
     }
     return { baseAngle, seg2Bend, scaleX };

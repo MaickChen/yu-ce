@@ -729,6 +729,7 @@
         dorsalFlutterPhase: this.rng() * Math.PI * 2,
         dorsalFlutterAmp: profile.locomotion === LOCOMOTION.SEAHORSE_UPRIGHT ? 1.0 : 0.28,
         limbMode: (stack && stack.limbs && stack.limbs.mode) || null,
+        limbJetReverse: !!(stack && stack.limbs && stack.limbs.jetReverse),
         limbPhase: this.rng() * Math.PI * 2,
         limbJet: 0,
         frogKickTuck: 0,
@@ -1250,7 +1251,7 @@
           f.pulseScaleX = 1.0 + jet * 0.12;
           f.pulseScaleY = 1.0 - jet * 0.11;
           // 鱿鱼外套膜尖端在 -x、触手在 +x：喷水时外套膜朝前，速度反向
-          if (f.limbMode === "squid") reverseVel = true;
+          if (f.limbJetReverse) reverseVel = true;
         } else {
           if (f.state === STATES.BURST) { targetSpeed = p.baseSpeed * p.burstMult; speedLerp = 5.5; }
           else if (f.state === STATES.GLIDE) { targetSpeed = p.baseSpeed * 0.46; speedLerp = 1.6; }
