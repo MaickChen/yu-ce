@@ -848,7 +848,11 @@ function fixCoralReef(byId, log) {
     st.fins.palette.B = "#181a22ec";
     st.fins.palette.D = "#282c38dc";
     st.fins.palette.K = "#0c0e14f5";
-    st.fins.palette.E = "#dce8f8b8";
+    // Batch 3.1: crescent tail edge must be jet black, not pale blue-white.
+    st.fins.palette.E = "#121418f5";
+    st.fins.palette.B = "#121418f5";
+    st.fins.palette.D = "#1c2026f2";
+    st.fins.palette.K = "#0a0c10f8";
 
     buildCustomCaudal(st, "lunate", {
       tailLen: 11, halfH: 9.2,
@@ -881,7 +885,7 @@ function fixCoralReef(byId, log) {
     const m0 = measureSolid(st);
     const g = toMutSlices(st);
     const cy = m0.yCenter;
-    const maxKeepHalfY = 5;
+    const maxKeepHalfY = 4; // Batch 3.1: slightly slimmer trunk
     for (let z = 0; z < st.layers; z++) {
       for (let y = 0; y < st.height; y++) {
         if (Math.abs(y - cy) > maxKeepHalfY) {
@@ -923,22 +927,65 @@ function fixCoralReef(byId, log) {
     }
     st.fins.dorsal = { style: "spiny", layers: rowsToFinLayers(dPts) };
 
-    const pecW = 24, pecH = 18;
-    const pivX = 16, pivY = 1;
+    // Batch 3.1: 6 separated radiating peacock rays, 1 voxel wide, with '.' gaps.
+    const pecW = 28, pecH = 22;
+    const pivX = 20, pivY = 1;
     const grid = kit.createGrid(pecW, pecH);
-    const rayAngles = [1.05, 1.32, 1.58, 1.84, 2.10, 2.36, 2.62];
+    const rayAngles = [0.55, 1.02, 1.48, 1.94, 2.40, 2.86];
+    const rayLens = [16.0, 18.5, 20.0, 20.0, 18.5, 16.0];
+    const line = (x0, y0, x1, y1) => {
+      const pts = [];
+      let x = Math.round(x0), y = Math.round(y0);
+      const xe = Math.round(x1), ye = Math.round(y1);
+      const dx = Math.abs(xe - x), dy = Math.abs(ye - y);
+      const sx = x < xe ? 1 : -1, sy = y < ye ? 1 : -1;
+      let err = dx - dy;
+      for (let guard = 0; guard < 80; guard++) {
+        pts.push([x, y]);
+        if (x === xe && y === ye) break;
+        const e2 = 2 * err;
+        if (e2 > -dy) { err -= dy; x += sx; }
+        if (e2 < dx) { err += dx; y += sy; }
+      }
+      return pts;
+    };
     for (let ri = 0; ri < rayAngles.length; ri++) {
       const ang = rayAngles[ri];
-      const maxR = 14.5 + (ri >= 1 && ri <= 5 ? 2.0 : 0);
-      for (let r = 1; r <= maxR; r += 0.5) {
-        const x = Math.round(pivX + Math.cos(ang) * r);
-        const y = Math.round(pivY + Math.sin(ang) * r);
+      const pts = line(pivX, pivY, pivX + Math.cos(ang) * rayLens[ri], pivY + Math.sin(ang) * rayLens[ri]);
+      for (let i = 0; i < pts.length; i++) {
+        const [x, y] = pts[i];
         if (x < 0 || x >= pecW || y < 0 || y >= pecH) continue;
-        const band = Math.floor(r / 2.2) % 2;
+        const band = Math.floor(i / 3) % 2;
         grid[y][x] = band === 0 ? "R" : "W";
-        if (r < 6 && x + 1 < pecW && grid[y][x + 1] === ".") grid[y][x + 1] = "M";
       }
     }
+    // Open a gap wherever two rays became 8-connected away from the shared root.
+    const rayOf = Array.from({ length: pecH }, () => Array(pecW).fill(-1));
+    for (let ri = 0; ri < rayAngles.length; ri++) {
+      const ang = rayAngles[ri];
+      const pts = line(pivX, pivY, pivX + Math.cos(ang) * rayLens[ri], pivY + Math.sin(ang) * rayLens[ri]);
+      for (const [x, y] of pts) {
+        if (x < 0 || x >= pecW || y < 0 || y >= pecH) continue;
+        if (rayOf[y][x] < 0) rayOf[y][x] = ri;
+      }
+    }
+    for (let y = 0; y < pecH; y++) {
+      for (let x = 0; x < pecW; x++) {
+        const mine = rayOf[y][x];
+        if (mine < 0) continue;
+        if (Math.hypot(x - pivX, y - pivY) < 3.2) continue;
+        let clash = false;
+        for (let oy = -1; oy <= 1; oy++) for (let ox = -1; ox <= 1; ox++) {
+          if (!ox && !oy) continue;
+          const nx = x + ox, ny = y + oy;
+          if (nx < 0 || ny < 0 || nx >= pecW || ny >= pecH) continue;
+          const other = rayOf[ny][nx];
+          if (other >= 0 && other !== mine && other < mine) clash = true;
+        }
+        if (clash) { grid[y][x] = "."; rayOf[y][x] = -1; }
+      }
+    }
+
     st.fins.pectoral = {
       style: "fan",
       anchorX: Math.round(m.xMin + (m.xMax - m.xMin) * 0.68),
@@ -1224,6 +1271,7 @@ function buildHorizontalSeadragon(st, kind) {
     flutter: { freqHz: 18, waveAmpVox: 1.8, waveK: 3.8 },
     layers: rowsToFinLayers(dPts),
   };
+  st.fins.meta = { ...(st.fins.meta || {}), mode: "seahorse_dorsal" };
   st.fins.pectoral = {
     style: "fan",
     anchorX: 44,
