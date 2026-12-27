@@ -15,6 +15,7 @@
 
   const canvas = document.getElementById("tank");
   const ctx = canvas.getContext("2d", { alpha: false });
+  const mainCtx = ctx;
 
   // DOM 控件
   const elFps = document.getElementById("fpsVal");
@@ -402,7 +403,17 @@
       p.grad = g;
     };
     plantsBack.forEach(bakePlant);
-    plantsFront.forEach(bakePlant);
+    if (useGL && fgCtx) {
+      plantsFront.forEach((p) => {
+        const baseY = sandYAt(p.x) + 8;
+        const g = fgCtx.createLinearGradient(p.x, baseY, p.x, baseY - p.height);
+        g.addColorStop(0, "hsl(" + p.hue + ", 42%, " + (p.light - 8) + "%)");
+        g.addColorStop(1, "hsl(" + (p.hue + 10) + ", 54%, " + (p.light + 12) + "%)");
+        p.grad = g;
+      });
+    } else {
+      plantsFront.forEach(bakePlant);
+    }
   }
 
   function bakeRay(ray) {
@@ -480,7 +491,8 @@
     ctx.restore();
   }
 
-  function drawPlantList(list, t) {
+  function drawPlantList(list, t, target) {
+    const ctx = target || mainCtx;
     ctx.save();
     for (let i = 0; i < list.length; i++) {
       const p = list[i];
@@ -583,7 +595,8 @@
     ctx.restore();
   }
 
-  function updateAndDrawBubbles(dt, t) {
+  function updateAndDrawBubbles(dt, t, target) {
+    const ctx = target || mainCtx;
     ctx.save();
     for (let i = 0; i < bubbles.length; i++) {
       const b = bubbles[i];
@@ -859,6 +872,584 @@
     };
   }
 
+
+  // ---------- 3b. WebGL 1.0 批处理鱼层（每条鱼 1 次 drawElements；不可用时自动回退 Canvas 2D） ----------
+  const glCanvas = document.getElementById("tank-gl");
+  const fgCanvas = document.getElementById("tank-fg");
+  let fgCtx = null;
+  let gl = null;
+  let useGL = false;
+  let glLost = false;
+  const glStats = { drawCalls: 0, quads: 0 };
+
+  const GL_MAX_QUADS = 4096;
+  const GL_FLOATS_PER_VERT = 8;
+  const glVerts = new Float32Array(GL_MAX_QUADS * 4 * GL_FLOATS_PER_VERT);
+  let glQuadCount = 0;
+  let glProg = null;
+  let glVbo = null;
+  let glIbo = null;
+  let glLocPos = -1;
+  let glLocUV = -1;
+  let glLocView = null;
+  let glLocAlpha = null;
+  let glLocClip = null;
+  let glLocTex = null;
+  const glTexCache = new Map();
+
+  const GL_VS = [
+    "attribute vec2 aPos;",
+    "attribute vec2 aUV;",
+    "attribute vec4 aSrc;",
+    "uniform vec2 uViewSize;",
+    "varying vec2 vUV;",
+    "varying float vScreenY;",
+    "varying vec4 vSrc;",
+    "void main() {",
+    "  vec2 ndc = vec2((aPos.x / uViewSize.x) * 2.0 - 1.0, 1.0 - (aPos.y / uViewSize.y) * 2.0);",
+    "  gl_Position = vec4(ndc, 0.0, 1.0);",
+    "  vUV = aUV;",
+    "  vScreenY = aPos.y;",
+    "  vSrc = aSrc;",
+    "}",
+  ].join("\n");
+  // 覆盖判定与 Canvas 2D 一致：以设备像素中心判定。
+  // 1) 花园鳗沙面裁剪：Canvas clip 矩形下边缘为 sandY+4，像素中心在其下方则不画。
+  // 2) 最近邻取样的纹素边界：Canvas 对落在源矩形之外的像素中心不绘制该次 drawImage，
+  //    因此这里同样丢弃纹素中心落在源矩形之外的片元（否则旋转后的切片边缘会多出半个纹素的描边）。
+  const GL_FS = [
+    "#ifdef GL_FRAGMENT_PRECISION_HIGH",
+    "precision highp float;",
+    "#else",
+    "precision mediump float;",
+    "#endif",
+    "uniform sampler2D uTex;",
+    "uniform float uAlpha;",
+    "uniform float uClipY;",
+    "uniform vec2 uTexel;",
+    "varying vec2 vUV;",
+    "varying float vScreenY;",
+    "varying vec4 vSrc;",
+    "void main() {",
+    "  if (vScreenY > uClipY) discard;",
+    "  vec2 t = vUV / uTexel;",
+    "  if (t.x < vSrc.x || t.y < vSrc.y || t.x > vSrc.z || t.y > vSrc.w) discard;",
+    "  vec4 c = texture2D(uTex, vUV);",
+    "  if (c.a <= 0.004) discard;",
+    "  gl_FragColor = c * uAlpha;",
+    "}",
+  ].join("\n");
+
+  function glCompile(type, src) {
+    const sh = gl.createShader(type);
+    gl.shaderSource(sh, src);
+    gl.compileShader(sh);
+    if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+      const log = gl.getShaderInfoLog(sh);
+      gl.deleteShader(sh);
+      throw new Error("shader: " + log);
+    }
+    return sh;
+  }
+
+  function glInitResources() {
+    const vs = glCompile(gl.VERTEX_SHADER, GL_VS);
+    const fs = glCompile(gl.FRAGMENT_SHADER, GL_FS);
+    const prog = gl.createProgram();
+    gl.attachShader(prog, vs);
+    gl.attachShader(prog, fs);
+    gl.linkProgram(prog);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+      throw new Error("link: " + gl.getProgramInfoLog(prog));
+    }
+    glProg = prog;
+    gl.useProgram(prog);
+    glLocPos = gl.getAttribLocation(prog, "aPos");
+    glLocUV = gl.getAttribLocation(prog, "aUV");
+    glLocView = gl.getUniformLocation(prog, "uViewSize");
+    glLocAlpha = gl.getUniformLocation(prog, "uAlpha");
+    glLocClip = gl.getUniformLocation(prog, "uClipY");
+    glLocTex = gl.getUniformLocation(prog, "uTex");
+    glLocTexel = gl.getUniformLocation(prog, "uTexel");
+    glLocHalf = gl.getUniformLocation(prog, "uHalfDevPx");
+    glLocSrcAttr = gl.getAttribLocation(prog, "aSrc");
+
+    glVbo = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, glVbo);
+    gl.bufferData(gl.ARRAY_BUFFER, glVerts.byteLength, gl.DYNAMIC_DRAW);
+
+    const idx = new Uint16Array(GL_MAX_QUADS * 6);
+    for (let q = 0; q < GL_MAX_QUADS; q++) {
+      const v = q * 4;
+      const o = q * 6;
+      idx[o] = v;
+      idx[o + 1] = v + 1;
+      idx[o + 2] = v + 2;
+      idx[o + 3] = v + 2;
+      idx[o + 4] = v + 1;
+      idx[o + 5] = v + 3;
+    }
+    glIbo = gl.createBuffer();
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, glIbo);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW);
+
+    gl.enableVertexAttribArray(glLocPos);
+    gl.vertexAttribPointer(glLocPos, 2, gl.FLOAT, false, 32, 0);
+    gl.enableVertexAttribArray(glLocUV);
+    gl.vertexAttribPointer(glLocUV, 2, gl.FLOAT, false, 32, 8);
+    gl.enableVertexAttribArray(glLocSrcAttr);
+    gl.vertexAttribPointer(glLocSrcAttr, 4, gl.FLOAT, false, 32, 16);
+
+    gl.disable(gl.DEPTH_TEST);
+    gl.disable(gl.CULL_FACE);
+    gl.disable(gl.STENCIL_TEST);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.uniform1i(glLocTex, 0);
+    gl.activeTexture(gl.TEXTURE0);
+    glTexCache.clear();
+    selTex = null;
+    selTexW = 0;
+    selTexH = 0;
+  }
+  let glLocSrcAttr = -1;
+  let glLocTexel = null;
+  let glLocHalf = null;
+
+  function glMakeTexture() {
+    const tex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    return tex;
+  }
+
+  function glTextureFor(baked) {
+    let tex = glTexCache.get(baked.id);
+    if (tex) return tex;
+    tex = glMakeTexture();
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, baked.atlas);
+    glTexCache.set(baked.id, tex);
+    return tex;
+  }
+
+  // 选中圈：用同一套 Canvas 2D 指令离屏画好椭圆描边+淡填充，再作为纹理贴入鱼层，
+  // 保证抗锯齿与叠放顺序（在后方鱼之上、选中鱼之下）与 Canvas 2D 路径完全一致。
+  let selCanvas = null;
+  let selCtx = null;
+  let selTex = null;
+  let selTexW = 0;
+  let selTexH = 0;
+  let selCssW = 0;
+  let selCssH = 0;
+
+  function prepareSelectionTexture(rx, ry) {
+    const pad = 4;
+    const cssW = Math.ceil((rx + pad) * 2);
+    const cssH = Math.ceil((ry + pad) * 2);
+    const pw = Math.max(1, Math.ceil(cssW * dpr));
+    const ph = Math.max(1, Math.ceil(cssH * dpr));
+    if (!selCanvas) {
+      selCanvas = document.createElement("canvas");
+      selCtx = selCanvas.getContext("2d");
+    }
+    if (selCanvas.width !== pw || selCanvas.height !== ph) {
+      selCanvas.width = pw;
+      selCanvas.height = ph;
+    }
+    selCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    selCtx.clearRect(0, 0, cssW + 2, cssH + 2);
+    selCtx.strokeStyle = "rgba(180, 248, 255, 0.9)";
+    selCtx.fillStyle = "rgba(140, 236, 255, 0.15)";
+    selCtx.lineWidth = 2;
+    selCtx.beginPath();
+    selCtx.ellipse(cssW * 0.5, cssH * 0.5, rx, ry, 0, 0, Math.PI * 2);
+    selCtx.fill();
+    selCtx.stroke();
+    if (!selTex) selTex = glMakeTexture();
+    gl.bindTexture(gl.TEXTURE_2D, selTex);
+    if (selTexW !== pw || selTexH !== ph) {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, selCanvas);
+      selTexW = pw;
+      selTexH = ph;
+    } else {
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, selCanvas);
+    }
+    selCssW = pw / dpr;
+    selCssH = ph / dpr;
+  }
+
+  // 当前批次绑定的纹理与状态
+  let batchTex = null;
+  let batchAlpha = 1;
+  let batchClip = 1e9;
+  let batchTexelW = 1, batchTexelH = 1;
+
+  function glFlushBatch() {
+    if (glQuadCount === 0) return;
+    gl.bindTexture(gl.TEXTURE_2D, batchTex);
+    gl.uniform1f(glLocAlpha, batchAlpha);
+    gl.uniform1f(glLocClip, batchClip);
+    gl.uniform2f(glLocTexel, batchTexelW, batchTexelH);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, glVerts.subarray(0, glQuadCount * 4 * GL_FLOATS_PER_VERT));
+    gl.drawElements(gl.TRIANGLES, glQuadCount * 6, gl.UNSIGNED_SHORT, 0);
+    glStats.drawCalls++;
+    glStats.quads += glQuadCount;
+    glQuadCount = 0;
+  }
+
+  function glBeginBatch(tex, alpha, clipY, texelW, texelH) {
+    if (glQuadCount > 0) glFlushBatch();
+    batchTex = tex;
+    batchAlpha = alpha;
+    batchClip = clipY;
+    batchTexelW = texelW;
+    batchTexelH = texelH;
+  }
+
+  // 当前鱼的 2D 仿射矩阵（与 Canvas ctx 变换逐步一致）
+  let mA = 1, mB = 0, mC = 0, mD = 1, mE = 0, mF = 0;
+  function mIdentity() { mA = 1; mB = 0; mC = 0; mD = 1; mE = 0; mF = 0; }
+  function mTranslate(tx, ty) {
+    mE = mA * tx + mC * ty + mE;
+    mF = mB * tx + mD * ty + mF;
+  }
+  function mRotate(th) {
+    const cs = Math.cos(th);
+    const sn = Math.sin(th);
+    const a = mA, b = mB, c = mC, d = mD;
+    mA = a * cs + c * sn;
+    mB = b * cs + d * sn;
+    mC = c * cs - a * sn;
+    mD = d * cs - b * sn;
+  }
+  function mScale(sx, sy) {
+    mA *= sx;
+    mB *= sx;
+    mC *= sy;
+    mD *= sy;
+  }
+
+  // 把一个「局部坐标矩形 + 图集源矩形」写成 4 个顶点（位置经当前鱼的仿射矩阵变换到 CSS 屏幕坐标）
+  function glPushQuad(dx, dy, dw, dh, sx, sy, sw, sh, texW, texH) {
+    if (glQuadCount >= GL_MAX_QUADS) glFlushBatch();
+    let o = glQuadCount * 32;
+    const x1 = dx + dw;
+    const y1 = dy + dh;
+    const u0 = sx / texW;
+    const v0 = sy / texH;
+    const u1 = (sx + sw) / texW;
+    const v1 = (sy + sh) / texH;
+    const sR = sx + sw;
+    const sB = sy + sh;
+
+    glVerts[o] = mA * dx + mC * dy + mE;
+    glVerts[o + 1] = mB * dx + mD * dy + mF;
+    glVerts[o + 2] = u0; glVerts[o + 3] = v0;
+    glVerts[o + 4] = sx; glVerts[o + 5] = sy; glVerts[o + 6] = sR; glVerts[o + 7] = sB;
+
+    glVerts[o + 8] = mA * x1 + mC * dy + mE;
+    glVerts[o + 9] = mB * x1 + mD * dy + mF;
+    glVerts[o + 10] = u1; glVerts[o + 11] = v0;
+    glVerts[o + 12] = sx; glVerts[o + 13] = sy; glVerts[o + 14] = sR; glVerts[o + 15] = sB;
+
+    glVerts[o + 16] = mA * dx + mC * y1 + mE;
+    glVerts[o + 17] = mB * dx + mD * y1 + mF;
+    glVerts[o + 18] = u0; glVerts[o + 19] = v1;
+    glVerts[o + 20] = sx; glVerts[o + 21] = sy; glVerts[o + 22] = sR; glVerts[o + 23] = sB;
+
+    glVerts[o + 24] = mA * x1 + mC * y1 + mE;
+    glVerts[o + 25] = mB * x1 + mD * y1 + mF;
+    glVerts[o + 26] = u1; glVerts[o + 27] = v1;
+    glVerts[o + 28] = sx; glVerts[o + 29] = sy; glVerts[o + 30] = sR; glVerts[o + 31] = sB;
+    glQuadCount++;
+  }
+
+  function glBeginFrame() {
+    glStats.drawCalls = 0;
+    glStats.quads = 0;
+    glQuadCount = 0;
+    if (glLost) return;
+    gl.viewport(0, 0, glCanvas.width, glCanvas.height);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.useProgram(glProg);
+    gl.uniform2f(glLocView, viewW, viewH);
+  }
+
+  function drawStackedFishGL(f, isSelected) {
+    const baked = bakeSpecies(f.speciesId);
+    if (!baked) return null;
+
+    const zNorm = f.z / Math.max(1, engine.depth);
+    const depthScale = 0.84 + zNorm * 0.28;
+    const basePxScale = (94 * f.sizeScale) / baked.maxSpan;
+    const pxScale = basePxScale * depthScale;
+
+    const L = baked.L;
+    const layerStep = baked.layerStep;
+    const pulseX = f.pulseScaleX || 1.0;
+    const pulseY = f.pulseScaleY || 1.0;
+    const stepY = layerStep * COS_P * pxScale * pulseY;
+    const minSlicePx = Math.max(0.55, SIN_P * pxScale * pulseY);
+    const maxSubStepPx = Math.max(0.68, Math.min(0.94, minSlicePx * 0.84));
+    const subStamps = Math.max(2, Math.min(5, Math.ceil(stepY / maxSubStepPx)));
+
+    const cw = baked.cw;
+    const ch = baked.ch;
+    const halfW = cw * 0.5;
+    const halfH = ch * 0.5;
+
+    const loc = f.locomotion;
+    const hasHorizWave = f.canBend && loc !== EngineMod.LOCOMOTION.RIGID_FIN_FISH && Math.abs(f.waveAmp) > 0.01;
+    const hasVertWave = Math.abs(f.verticalWaveAmp || 0) > 0.02;
+    const hasWingFlap = Math.abs(f.wingAmp || 0) > 0.05;
+    const isGardenEel = loc === EngineMod.LOCOMOTION.GARDEN_EEL;
+    const isSessile = loc === EngineMod.LOCOMOTION.SESSILE_SWAY;
+
+    let numStrips = 1;
+    if (hasHorizWave) {
+      numStrips = Math.max(8, Math.min(10, Math.ceil(cw / 6.5)));
+    } else if (hasVertWave) {
+      numStrips = Math.max(8, Math.min(10, Math.ceil(cw / 6.8)));
+    }
+    const stripW = cw / numStrips;
+
+    const stripOffsetsY = scratchStripY;
+    const stripOffsetsVert = scratchVert;
+    const headCut = f.waveHeadCut != null ? f.waveHeadCut : 0.18;
+
+    if (hasHorizWave) {
+      const isEel = loc === EngineMod.LOCOMOTION.EEL_ANGUILIFORM;
+      const isFast = loc === EngineMod.LOCOMOTION.FISH_FAST_CRUISE;
+      const isRigidFin = loc === EngineMod.LOCOMOTION.RIGID_FIN_FISH;
+      const maxWaveVox = isEel ? 4.8 : isFast ? 3.0 : isRigidFin ? 1.1 : 3.8;
+      const maxTurnVox = isEel ? 4.2 : isFast ? 3.2 : isRigidFin ? 1.2 : 3.8;
+      const waveAmpVox = clampNum(f.waveAmp * (isEel ? 3.2 : 2.9), -maxWaveVox, maxWaveVox);
+      const turnBendVox = clampNum(f.turnBend * 3.1, -maxTurnVox, maxTurnVox);
+      const waveK = isEel ? 5.2 : 3.6;
+      const expPow = isEel ? 1.3 : 2.0;
+
+      for (let k = numStrips - 1; k >= 0; k--) {
+        const s = 1 - (k + 0.5) / numStrips;
+        const sBody = Math.max(0, (s - headCut) / Math.max(0.1, 1 - headCut));
+        let off =
+          waveAmpVox * Math.pow(sBody, expPow) * Math.sin(f.wavePhase - waveK * sBody) +
+          turnBendVox * sBody * sBody;
+        if (k < numStrips - 1) {
+          const prev = stripOffsetsY[k + 1];
+          off = clampNum(off, prev - 0.62, prev + 0.62);
+        }
+        stripOffsetsY[k] = off;
+      }
+    }
+
+    if (hasVertWave && !hasHorizWave) {
+      const maxVertVox = clampNum((f.verticalWaveAmp || 0) * 2.6, 0, 3.3);
+      const vertVox = scratchWing;
+      for (let k = numStrips - 1; k >= 0; k--) {
+        const s = 1 - (k + 0.5) / numStrips;
+        const sBody = Math.max(0, (s - 0.16) / 0.84);
+        let v = maxVertVox * sBody * sBody * Math.sin(f.verticalWavePhase - 3.3 * sBody);
+        if (k < numStrips - 1) {
+          const prev = vertVox[k + 1];
+          v = clampNum(v, prev - 0.58, prev + 0.58);
+        }
+        vertVox[k] = v;
+        stripOffsetsVert[k] = v * pxScale;
+      }
+    }
+
+    const screenTilt = -f.pitch * Math.cos(f.yaw);
+    const projW = (Math.abs(Math.cos(f.yaw)) * baked.extX + Math.abs(Math.sin(f.yaw)) * baked.extY) * pxScale * pulseX;
+    const projH = (baked.vertSpan * COS_P + (Math.abs(Math.sin(f.yaw)) * baked.extX + Math.abs(Math.cos(f.yaw)) * baked.extY) * SIN_P) * pxScale * pulseY;
+
+    const hoverBob = (!f.isBottomLocked && f.state === EngineMod.STATES.HOVER && !isGardenEel && !isSessile)
+      ? Math.sin(f.pectoralPhase * 0.6) * 1.6
+      : 0;
+
+    let drawY = f.y - (f.crawlBob || 0) + hoverBob;
+    const sandY = sandYAt(f.x);
+    if (f.isBottomLocked && !isGardenEel) {
+      drawY = sandY - projH * 0.36 - (f.crawlBob || 0);
+    } else if (isGardenEel) {
+      const uprightH = baked.extX * pxScale;
+      drawY = sandY - uprightH * (0.46 - (f.buriedRatio || 0.42) * 0.65);
+    }
+
+    const hit = {
+      id: f.id,
+      x: f.x,
+      y: drawY,
+      rx: Math.max(22, projW * 0.56),
+      ry: Math.max(18, projH * 0.56),
+      fish: f,
+    };
+    if (glLost) return hit;
+
+    const clipY = isGardenEel ? sandY + 4 : 1e9;
+
+    // 选中圈：位于 translate(f.x, drawY) 之后、旋转之前，屏幕轴对齐
+    if (isSelected) {
+      const rx = projW * 0.62 + 10;
+      const ry = projH * 0.62 + 10;
+      if (glQuadCount > 0) glFlushBatch();
+      prepareSelectionTexture(rx, ry);
+      glBeginBatch(selTex, 1, clipY, 1 / selTexW, 1 / selTexH);
+      mIdentity();
+      glPushQuad(f.x - selCssW * 0.5, drawY - selCssH * 0.5, selCssW, selCssH, 0, 0, selTexW, selTexH, selTexW, selTexH);
+      glFlushBatch();
+    }
+
+    mIdentity();
+    mTranslate(f.x, drawY);
+    if (isGardenEel) {
+      const uprightH = baked.extX * pxScale;
+      mTranslate(0, uprightH * 0.42);
+      mRotate(-Math.PI * 0.5 + (f.swayAngle || 0));
+      mTranslate(0, -uprightH * 0.42);
+    } else if (isSessile && Math.abs(f.swayAngle || 0) > 0.001) {
+      mTranslate(0, projH * 0.42);
+      mRotate(f.swayAngle);
+      mTranslate(0, -projH * 0.42);
+    } else {
+      mRotate(screenTilt);
+    }
+
+    const alpha = zNorm < 0.35 ? 0.85 + (zNorm / 0.35) * 0.15 : 1;
+
+    const midLayer = (L - 1) * 0.5;
+    const cosYaw = Math.cos(f.yaw);
+    const sinYaw = Math.sin(f.yaw);
+    const invScreenY = 1 / (pxScale * pulseX * SIN_P);
+    const stepLocalX = invScreenY * sinYaw;
+    const stepLocalY = invScreenY * cosYaw;
+
+    const wingStrips = hasWingFlap ? Math.max(10, Math.min(14, Math.ceil(ch / 3.8))) : 1;
+    const wingStripH = ch / wingStrips;
+    const wingOffsetsPx = scratchWing;
+    if (hasWingFlap) {
+      const wingVox = scratchWing;
+      const midW = Math.floor(wingStrips / 2);
+      for (let wy = 0; wy < wingStrips; wy++) {
+        const wingNorm = Math.abs((wy + 0.5) / wingStrips - 0.5) * 2;
+        wingVox[wy] = Math.sin(f.wingPhase - wingNorm * 1.4) * Math.min(3.2, f.wingAmp * 2.8) * Math.pow(wingNorm, 1.4);
+      }
+      for (let wy = midW + 1; wy < wingStrips; wy++) {
+        wingVox[wy] = clampNum(wingVox[wy], wingVox[wy - 1] - 0.55, wingVox[wy - 1] + 0.55);
+      }
+      for (let wy = midW - 1; wy >= 0; wy--) {
+        wingVox[wy] = clampNum(wingVox[wy], wingVox[wy + 1] - 0.55, wingVox[wy + 1] + 0.55);
+      }
+      for (let wy = 0; wy < wingStrips; wy++) wingOffsetsPx[wy] = wingVox[wy] * pxScale;
+    }
+
+    mScale(1, SIN_P);
+    mRotate(f.yaw);
+    mScale(pxScale * pulseX, pxScale * pulseX);
+
+    const atlas = baked.atlas;
+    const texW = atlas.width;
+    const texH = atlas.height;
+    const atlasStride = baked.atlasStride;
+    const layerPresent = baked.layerPresent;
+    const tex = glTextureFor(baked);
+
+    // 整条鱼合并为一批：1 次 bufferSubData + 1 次 drawElements
+    glBeginBatch(tex, alpha, clipY, 1 / texW, 1 / texH);
+
+    for (let z = 0; z < L; z++) {
+      if (!layerPresent[z]) continue;
+      const srcY = z * atlasStride;
+      const baseLayerY = -(z - midLayer) * stepY;
+
+      if (hasHorizWave && numStrips > 1) {
+        for (let stIdx = subStamps - 1; stIdx >= 0; stIdx--) {
+          const yLayer = baseLayerY + (stIdx / subStamps) * stepY;
+          const lx = yLayer * stepLocalX - halfW;
+          const ly = yLayer * stepLocalY - halfH;
+          for (let k = 0; k < numStrips; k++) {
+            const sx = k * stripW;
+            const sw = Math.min(cw - sx, stripW + 1.6);
+            glPushQuad(lx + sx, ly + stripOffsetsY[k], sw, ch, sx, srcY, sw, ch, texW, texH);
+          }
+        }
+        continue;
+      }
+
+      for (let stIdx = subStamps - 1; stIdx >= 0; stIdx--) {
+        const yLayer = baseLayerY + (stIdx / subStamps) * stepY;
+        const lx = yLayer * stepLocalX - halfW;
+        const ly = yLayer * stepLocalY - halfH;
+
+        if (hasWingFlap) {
+          for (let wy = 0; wy < wingStrips; wy++) {
+            const sy = wy * wingStripH;
+            const sh = Math.min(ch - sy, wingStripH + 1.5);
+            const wyOff = wingOffsetsPx[wy];
+            glPushQuad(lx + wyOff * stepLocalX, ly + sy + wyOff * stepLocalY, cw, sh, 0, srcY + sy, cw, sh, texW, texH);
+          }
+        } else if (hasVertWave && !hasHorizWave) {
+          for (let k = 0; k < numStrips; k++) {
+            const sx = k * stripW;
+            const sw = Math.min(cw - sx, stripW + 1.55);
+            const vOff = stripOffsetsVert[k];
+            glPushQuad(lx + sx + vOff * stepLocalX, ly + vOff * stepLocalY, sw, ch, sx, srcY, sw, ch, texW, texH);
+          }
+        } else {
+          glPushQuad(lx, ly, cw, ch, 0, srcY, cw, ch, texW, texH);
+        }
+      }
+    }
+    glFlushBatch();
+    return hit;
+  }
+
+  function initGLRenderer() {
+    const force2d = /(?:^|[?&])renderer=2d(?:&|$)/.test(location.search);
+    if (!glCanvas || !fgCanvas || force2d) return false;
+    try {
+      gl = glCanvas.getContext("webgl", {
+        alpha: true,
+        antialias: false,
+        depth: false,
+        stencil: false,
+        premultipliedAlpha: true,
+        powerPreference: "high-performance",
+      }) || glCanvas.getContext("experimental-webgl", {
+        alpha: true,
+        antialias: false,
+        depth: false,
+        stencil: false,
+        premultipliedAlpha: true,
+      });
+      if (!gl) return false;
+      fgCtx = fgCanvas.getContext("2d", { alpha: true });
+      if (!fgCtx) return false;
+      glInitResources();
+    } catch (err) {
+      gl = null;
+      return false;
+    }
+    glCanvas.addEventListener("webglcontextlost", (e) => {
+      e.preventDefault();
+      glLost = true;
+    });
+    glCanvas.addEventListener("webglcontextrestored", () => {
+      try {
+        glInitResources();
+        glLost = false;
+      } catch (err) {
+        glLost = true;
+      }
+    });
+    return true;
+  }
+
   // ---------- 4. 交互：点击选鱼、搜索加入、换一批、滑块 ----------
   function spawnSpeciesById(id) {
     const sp = SPECIES_BY_ID[id];
@@ -1058,6 +1649,13 @@
     canvas.width = Math.round(viewW * dpr);
     canvas.height = Math.round(viewH * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (useGL) {
+      glCanvas.width = Math.round(viewW * dpr);
+      glCanvas.height = Math.round(viewH * dpr);
+      fgCanvas.width = Math.round(viewW * dpr);
+      fgCanvas.height = Math.round(viewH * dpr);
+      fgCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
     engine.resize(viewW, viewH, 360);
     initEnvironment();
     buildStaticBackground();
@@ -1087,10 +1685,11 @@
     snap.sort((a, b) => a.z - b.z);
     const hitBoxes = [];
     let selectedHit = null;
+    if (useGL) glBeginFrame();
     for (let i = 0; i < snap.length; i++) {
       const f = snap[i];
       const isSel = f.id === selectedFishId;
-      const hb = drawStackedFish(f, isSel);
+      const hb = useGL ? drawStackedFishGL(f, isSel) : drawStackedFish(f, isSel);
       if (hb) {
         hitBoxes.push(hb);
         if (isSel) selectedHit = hb;
@@ -1098,9 +1697,17 @@
     }
     lastHitBoxes = hitBoxes;
 
-    // 5. 前景水草 + 上升气泡
-    drawPlantList(plantsFront, engine.time);
-    updateAndDrawBubbles(rawDt, engine.time);
+    // 5. 前景水草 + 上升气泡（WebGL 模式下画在前景叠加画布上，保持在鱼之前）
+    if (useGL) {
+      fgCtx.setTransform(1, 0, 0, 1, 0, 0);
+      fgCtx.clearRect(0, 0, fgCanvas.width, fgCanvas.height);
+      fgCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      drawPlantList(plantsFront, engine.time, fgCtx);
+      updateAndDrawBubbles(rawDt, engine.time, fgCtx);
+    } else {
+      drawPlantList(plantsFront, engine.time);
+      updateAndDrawBubbles(rawDt, engine.time);
+    }
 
     // 若选中了某条鱼，实时刷新状态浮卡
     if (selectedHit) {
@@ -1123,6 +1730,14 @@
   }
 
   // 启动：手机竖屏（宽度 < 640）默认 9 条，桌面保持 12 条；滑块范围仍为 5..25
+  useGL = initGLRenderer();
+  if (!useGL) {
+    if (glCanvas) glCanvas.classList.add("renderer-off");
+    if (fgCanvas) fgCanvas.classList.add("renderer-off");
+  }
+  window.YuceAquarium.renderer = useGL ? "webgl" : "2d";
+  window.YuceAquarium.glStats = glStats;
+
   const defaultFishCount = window.innerWidth < 640 ? 9 : 12;
   rngCount.value = String(defaultFishCount);
   resize();

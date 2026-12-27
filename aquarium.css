@@ -20,6 +20,26 @@ html, body {
   cursor: pointer;
 }
 
+/* WebGL 鱼层与前景层（前景水草 / 气泡 / 选中圈）：叠在 #tank 之上，点击穿透回 #tank */
+#tank-gl,
+#tank-fg {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+}
+
+#tank-gl { z-index: 2; }
+#tank-fg { z-index: 3; }
+
+/* 回退 Canvas 2D 时隐藏叠加层 */
+#tank-gl.renderer-off,
+#tank-fg.renderer-off {
+  display: none;
+}
+
 /* 顶部左侧状态徽章 */
 .hud-badge {
   position: fixed;
