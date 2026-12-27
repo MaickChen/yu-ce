@@ -770,6 +770,7 @@ function main() {
   // QA Batch 2 cleanup (duplicate pectoral overlays, sperm whale dorsal, static crustacean remnants)
   require("../qa-batch2-fix.js").applyBatch2(stacks);
   require("../qa-batch3-fix.js").applyBatch3(stacks);
+  require("../qa-turtles-upgrade.js").applyTurtlesUpgrade(stacks);
   kit.writeCompactStackData(STACK_PATH, stacks);
   const sizeMB = (fs.statSync(STACK_PATH).size / 1024 / 1024).toFixed(2);
   console.log("DONE! Upgraded species counts:", counts, "Total:", ALL_IDS.length, "stack-data.js:", sizeMB + " MB");

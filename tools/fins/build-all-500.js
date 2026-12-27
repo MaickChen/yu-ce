@@ -951,6 +951,7 @@ function main() {
   // QA Batch 2 cleanup (duplicate pectoral overlays, sperm whale dorsal, static crustacean remnants)
   require("../qa-batch2-fix.js").applyBatch2(stacks);
   require("../qa-batch3-fix.js").applyBatch3(stacks);
+  require("../qa-turtles-upgrade.js").applyTurtlesUpgrade(stacks);
   kit.writeCompactStackData(STACK_PATH, stacks);
 
   console.log("=== ALL 500 SPECIES FIN BUILD COMPLETE ===");

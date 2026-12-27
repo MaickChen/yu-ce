@@ -974,6 +974,8 @@
     let baseAngle = part.restAngle;
     let seg2Bend = 0;
     let scaleX = 1;
+    let zLift = 0;
+    let tipZLift = 0;
 
     if (mode === "crab") {
       if (part.kind === "leg") {
@@ -1021,8 +1023,47 @@
         const bAmp = part.segments[1] ? part.segments[1].bendAmp : 0.18;
         seg2Bend = Math.cos(ph * 0.35 + part.phaseOffset) * bAmp;
       }
+    } else if (mode === "turtle_fly") {
+      const amp = f.limbAmp == null ? 1.0 : f.limbAmp;
+      if (part.kind === "flipper") {
+        // 海龟双前鳍同步鸟翼式上下前后大弧度扑水
+        const s1 = Math.sin(ph);
+        const c1 = Math.cos(ph);
+        const s2 = Math.sin(ph * 2);
+        const sweep = (s1 + 0.18 * s2) * amp;
+        baseAngle = part.restAngle - part.side * sweep * part.sweepAmp;
+        const bAmp = part.segments[1] ? part.segments[1].bendAmp : 0.42;
+        seg2Bend = -part.side * (c1 * bAmp * amp - 0.14 * amp);
+        zLift = c1 * 1.6 * amp;
+        tipZLift = (c1 * 4.4 + s1 * 1.3) * amp;
+        scaleX = 1.0 - 0.08 * Math.abs(c1) * amp;
+      } else if (part.kind === "hind_flipper") {
+        const steer = (f.turnBend || 0) * 0.45;
+        const sway = Math.sin(ph * 0.5 + part.phaseOffset) * part.sweepAmp * amp;
+        baseAngle = part.restAngle + sway + steer;
+        zLift = -Math.cos(ph) * 0.45 * amp;
+      }
+    } else if (mode === "turtle_paddle") {
+      const amp = f.limbAmp == null ? 1.0 : f.limbAmp;
+      const pPhase = ph + part.group * Math.PI + (part.phaseOffset || 0);
+      const stroke = Math.sin(pPhase);
+      const feather = Math.cos(pPhase);
+      const tuck = (1 - amp) * 0.38;
+      if (part.kind === "foreleg") {
+        baseAngle = part.restAngle + part.side * (stroke * part.sweepAmp * amp + tuck);
+        const bAmp = part.segments[1] ? part.segments[1].bendAmp : 0.48;
+        seg2Bend = part.side * (feather * bAmp * amp - 0.16 * amp);
+        zLift = -feather * 0.65 * amp;
+        tipZLift = -feather * 1.2 * amp;
+      } else if (part.kind === "hindleg") {
+        baseAngle = part.restAngle + part.side * (stroke * part.sweepAmp * amp - tuck * 0.6);
+        const bAmp = part.segments[1] ? part.segments[1].bendAmp : 0.45;
+        seg2Bend = -part.side * (feather * bAmp * amp + 0.12 * amp);
+        zLift = feather * 0.55 * amp;
+        tipZLift = feather * 1.0 * amp;
+      }
     }
-    return { baseAngle, seg2Bend, scaleX };
+    return { baseAngle, seg2Bend, scaleX, zLift, tipZLift };
   }
 
   function drawStackedFish(f, isSelected) {
@@ -1241,23 +1282,40 @@
         const pose = evalLimbPose(limbMeta2D.mode, p, f);
         const axLocal = p.anchorX - baked.minX + baked.pad;
         const ayLocal = p.anchorY - baked.minY + baked.pad;
+        const zLift = pose.zLift || 0;
+        const tipZLift = pose.tipZLift || 0;
         for (let t = 0; t < p.thickness; t++) {
-          const yLayer = -(p.anchorZ + t * 0.55 - midLayer) * stepY;
+          const yLayer = -(p.anchorZ + t * 0.55 + zLift - midLayer) * stepY;
           const ax = axLocal - halfW + yLayer * stepLocalX;
           const ay = ayLocal - halfH + yLayer * stepLocalY;
+          const s0 = p.segments[0];
           ctx.save();
           ctx.translate(ax, ay);
           ctx.rotate(pose.baseAngle);
           ctx.scale(pose.scaleX, 1);
-          const s0 = p.segments[0];
           ctx.drawImage(atlas, s0.srcX, s0.srcY, s0.w, s0.h, -s0.pivotX, -s0.pivotY, s0.w, s0.h);
-          if (p.segments.length > 1) {
+          if (p.segments.length > 1 && !tipZLift) {
             const s1 = p.segments[1];
             ctx.translate(s0.tipX - s0.pivotX, s0.tipY - s0.pivotY);
             ctx.rotate(pose.seg2Bend);
             ctx.drawImage(atlas, s1.srcX, s1.srcY, s1.w, s1.h, -s1.pivotX, -s1.pivotY, s1.w, s1.h);
           }
           ctx.restore();
+          if (p.segments.length > 1 && tipZLift) {
+            const s1 = p.segments[1];
+            const dx0 = (s0.tipX - s0.pivotX) * pose.scaleX;
+            const dy0 = s0.tipY - s0.pivotY;
+            const c0 = Math.cos(pose.baseAngle), s0a = Math.sin(pose.baseAngle);
+            const tipShift = -tipZLift * stepY;
+            const tx = ax + dx0 * c0 - dy0 * s0a + tipShift * stepLocalX;
+            const ty = ay + dx0 * s0a + dy0 * c0 + tipShift * stepLocalY;
+            ctx.save();
+            ctx.translate(tx, ty);
+            ctx.rotate(pose.baseAngle + pose.seg2Bend);
+            ctx.scale(pose.scaleX, 1);
+            ctx.drawImage(atlas, s1.srcX, s1.srcY, s1.w, s1.h, -s1.pivotX, -s1.pivotY, s1.w, s1.h);
+            ctx.restore();
+          }
         }
       }
     }
@@ -1895,8 +1953,10 @@
         const pose = evalLimbPose(limbMetaGL.mode, p, f);
         const axLocal = p.anchorX - baked.minX + baked.pad;
         const ayLocal = p.anchorY - baked.minY + baked.pad;
+        const zLift = pose.zLift || 0;
+        const tipZLift = pose.tipZLift || 0;
         for (let t = 0; t < p.thickness; t++) {
-          const yLayer = -(p.anchorZ + t * 0.55 - midLayer) * stepY;
+          const yLayer = -(p.anchorZ + t * 0.55 + zLift - midLayer) * stepY;
           const ax = axLocal - halfW + yLayer * stepLocalX;
           const ay = ayLocal - halfH + yLayer * stepLocalY;
           mA = sA; mB = sB; mC = sC; mD = sD; mE = sE; mF = sF;
@@ -1907,9 +1967,23 @@
           glPushQuad(-s0.pivotX, -s0.pivotY, s0.w, s0.h, s0.srcX, s0.srcY, s0.w, s0.h, texW, texH);
           if (p.segments.length > 1) {
             const s1 = p.segments[1];
-            mTranslate(s0.tipX - s0.pivotX, s0.tipY - s0.pivotY);
-            mRotate(pose.seg2Bend);
-            glPushQuad(-s1.pivotX, -s1.pivotY, s1.w, s1.h, s1.srcX, s1.srcY, s1.w, s1.h, texW, texH);
+            if (!tipZLift) {
+              mTranslate(s0.tipX - s0.pivotX, s0.tipY - s0.pivotY);
+              mRotate(pose.seg2Bend);
+              glPushQuad(-s1.pivotX, -s1.pivotY, s1.w, s1.h, s1.srcX, s1.srcY, s1.w, s1.h, texW, texH);
+            } else {
+              const dx0 = (s0.tipX - s0.pivotX) * pose.scaleX;
+              const dy0 = s0.tipY - s0.pivotY;
+              const c0 = Math.cos(pose.baseAngle), s0a = Math.sin(pose.baseAngle);
+              const tipShift = -tipZLift * stepY;
+              const tx = ax + dx0 * c0 - dy0 * s0a + tipShift * stepLocalX;
+              const ty = ay + dx0 * s0a + dy0 * c0 + tipShift * stepLocalY;
+              mA = sA; mB = sB; mC = sC; mD = sD; mE = sE; mF = sF;
+              mTranslate(tx, ty);
+              mRotate(pose.baseAngle + pose.seg2Bend);
+              mScale(pose.scaleX, 1);
+              glPushQuad(-s1.pivotX, -s1.pivotY, s1.w, s1.h, s1.srcX, s1.srcY, s1.w, s1.h, texW, texH);
+            }
           }
         }
       }
@@ -2333,6 +2407,11 @@
   }
   window.YuceAquarium.renderer = useGL ? "webgl" : "2d";
   window.YuceAquarium.glStats = glStats;
+  window.YuceAquarium.getLimbStates = function (f) {
+    const b = bakeSpecies(f.speciesId);
+    if (!b || !b.limbMeta) return [];
+    return b.limbMeta.parts.map((p) => Object.assign({ kind: p.kind, side: p.side, group: p.group }, evalLimbPose(b.limbMeta.mode, p, f)));
+  };
 
   const isFinShowcase = /(?:^|[?&])showcase=fins(?:&|$)/.test(location.search);
   const isLimbShowcase = /(?:^|[?&])showcase=limbs(?:&|$)/.test(location.search);

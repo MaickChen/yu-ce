@@ -591,6 +591,19 @@
       const rowHz = f.state === STATES.BURST ? 4.5 : 2.5 + f.speed * 0.04;
       f.limbPhase = (f.limbPhase + rowHz * effDt * Math.PI * 2) % (Math.PI * 400);
       f.limbJet = lerp(f.limbJet, f.state === STATES.BURST ? 1.0 : 0.0, clamp(effDt * 8.0, 0, 1));
+    } else if (f.limbMode === "turtle_fly") {
+      // 海龟双前鳍同步鸟翼式扑水：巡游优雅慢拍、加速/上浮换气时加快
+      const strokeHz = f.state === STATES.BURST ? 1.25 : f.state === STATES.GLIDE ? 0.45 : f.state === STATES.HOVER ? 0.55 : 0.82;
+      f.limbPhase = (f.limbPhase + strokeHz * effDt * Math.PI * 2) % (Math.PI * 400);
+      const targetAmp = f.state === STATES.GLIDE ? 0.52 : f.state === STATES.HOVER ? 0.68 : 1.0;
+      f.limbAmp = lerp(f.limbAmp == null ? 1.0 : f.limbAmp, targetAmp, clamp(effDt * 4.0, 0, 1));
+    } else if (f.limbMode === "turtle_paddle") {
+      // 淡水龟/中华鳖四肢对角交替划水；贴沙静伏(HOVER)时收拢休眠
+      const resting = f.state === STATES.HOVER && f.speed < 2.5;
+      const targetAmp = resting ? 0.06 : f.state === STATES.GLIDE ? 0.42 : 1.0;
+      f.limbAmp = lerp(f.limbAmp == null ? 1.0 : f.limbAmp, targetAmp, clamp(effDt * 5.0, 0, 1));
+      const paddleHz = resting ? 0.35 : f.state === STATES.BURST ? 2.4 : 1.5 + Math.min(0.65, f.speed * 0.018);
+      f.limbPhase = (f.limbPhase + paddleHz * effDt * Math.PI * 2) % (Math.PI * 400);
     }
   }
 
@@ -748,6 +761,7 @@
         breathReturn: false,
         limbPhase: this.rng() * Math.PI * 2,
         limbJet: 0,
+        limbAmp: 1.0,
         frogKickTuck: 0,
         frogKickExtend: 0,
         noiseSeed: this.rng() * 1000,
