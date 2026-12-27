@@ -74,7 +74,7 @@
     $("barFill").style.width = pct + "%";
     const missing = SPECIES.filter((s) => !lit.has(s.id)).map((s) => s.name);
     const el = $("missingText");
-    if (!missing.length) el.innerHTML = "<b>全部点亮</b>，这本鱼册集齐了。";
+    if (!missing.length) el.innerHTML = "<b>全部点亮</b>，空军一号图鉴集齐了。";
     else if (!lit.size) el.innerHTML = "还差 <b>" + missing.length + "</b> 条：" + missing.slice(0, 6).join("、") + " 等，去拍第一条吧。";
     else el.innerHTML = "还差 <b>" + missing.length + "</b> 条：" + missing.slice(0, 6).join("、") + (missing.length > 6 ? " 等" : "");
   }
