@@ -1035,14 +1035,15 @@
     function drawPec2D(side) {
       if (!pecMeta) return;
       const ang = side > 0 ? (f.pectoralRightAngle || 0) : (f.pectoralLeftAngle || 0);
-      const flare = clampNum(side > 0 ? (f.pectoralRightFlare || 0.85) : (f.pectoralLeftFlare || 0.85), 0.25, 1.25);
+      const flare = clampNum(side > 0 ? (f.pectoralRightFlare || 0.88) : (f.pectoralLeftFlare || 0.88), 0.55, 1.25);
       const axLocal = pecMeta.anchorX - baked.minX + baked.pad;
       const stripIdx = hasHorizWave && numStrips > 1 ? Math.max(0, Math.min(numStrips - 1, Math.floor(axLocal / stripW))) : -1;
       const waveOffY = stripIdx >= 0 ? stripOffsetsY[stripIdx] : 0;
       const srcX = side > 0 ? pecMeta.rightX : pecMeta.leftX;
       const srcY = side > 0 ? pecMeta.rightY : pecMeta.leftY;
       const pivY = side > 0 ? pecMeta.pivotYRight : pecMeta.pivotYLeft;
-      const rot = -side * (ang - pecMeta.restAngle);
+      const clampedAng = clampNum(ang, -0.28, 0.58);
+      const rot = -side * (clampedAng - pecMeta.restAngle);
       for (let t = 0; t < pecMeta.thickness; t++) {
         const yLayer = -(pecMeta.anchorZ + t * 0.52 - midLayer) * stepY;
         const ax = axLocal - halfW + yLayer * stepLocalX;
@@ -1056,10 +1057,15 @@
       }
     }
 
-    // 远侧胸鳍先画（在鱼身之后，自然遮挡不穿帮）
-    drawPec2D(farSide);
+    const pecZ2D = pecMeta ? Math.max(0, Math.min(L - 1, Math.round(pecMeta.anchorZ))) : -1;
+    let pecFarDrawn2D = false;
+    let pecNearDrawn2D = false;
 
     for (let z = 0; z < L; z++) {
+      if (z === pecZ2D && !pecFarDrawn2D) {
+        drawPec2D(farSide);
+        pecFarDrawn2D = true;
+      }
       const dfItem = dorsalFl ? dorsalFl.byZ[z] : null;
       if (!layerPresent[z] && !dfItem) continue;
       const srcY = z * atlasStride;
@@ -1100,6 +1106,10 @@
             ctx.drawImage(atlas, sx, srcY, sw, ch, lx + sx, ly + stripOffsetsY[k], sw, ch);
           }
         }
+        if (z === pecZ2D && !pecNearDrawn2D) {
+          drawPec2D(nearSide);
+          pecNearDrawn2D = true;
+        }
         continue;
       }
 
@@ -1126,10 +1136,12 @@
           ctx.drawImage(atlas, 0, srcY, cw, ch, lx, ly, cw, ch);
         }
       }
+      if (z === pecZ2D && !pecNearDrawn2D) {
+        drawPec2D(nearSide);
+        pecNearDrawn2D = true;
+      }
     }
-
-    // 近侧胸鳍后画（位于近侧体表外，清晰划水不穿帮）
-    drawPec2D(nearSide);
+    if (pecZ2D >= 0 && !pecNearDrawn2D) drawPec2D(nearSide);
 
     ctx.restore();
 
@@ -1638,14 +1650,15 @@
     function pushPecGL(side) {
       if (!pecMeta) return;
       const ang = side > 0 ? (f.pectoralRightAngle || 0) : (f.pectoralLeftAngle || 0);
-      const flare = clampNum(side > 0 ? (f.pectoralRightFlare || 0.85) : (f.pectoralLeftFlare || 0.85), 0.25, 1.25);
+      const flare = clampNum(side > 0 ? (f.pectoralRightFlare || 0.88) : (f.pectoralLeftFlare || 0.88), 0.55, 1.25);
       const axLocal = pecMeta.anchorX - baked.minX + baked.pad;
       const stripIdx = hasHorizWave && numStrips > 1 ? Math.max(0, Math.min(numStrips - 1, Math.floor(axLocal / stripW))) : -1;
       const waveOffY = stripIdx >= 0 ? stripOffsetsY[stripIdx] : 0;
       const srcX = side > 0 ? pecMeta.rightX : pecMeta.leftX;
       const srcY = side > 0 ? pecMeta.rightY : pecMeta.leftY;
       const pivY = side > 0 ? pecMeta.pivotYRight : pecMeta.pivotYLeft;
-      const rot = -side * (ang - pecMeta.restAngle);
+      const clampedAng = clampNum(ang, -0.28, 0.58);
+      const rot = -side * (clampedAng - pecMeta.restAngle);
       const sA = mA, sB = mB, sC = mC, sD = mD, sE = mE, sF = mF;
       for (let t = 0; t < pecMeta.thickness; t++) {
         const yLayer = -(pecMeta.anchorZ + t * 0.52 - midLayer) * stepY;
@@ -1663,10 +1676,15 @@
     // 整条鱼（含远/近侧可活动胸鳍 + 海马高频扇动背鳍 + 全身切片）依然合并为同一批：1 次 bufferSubData + 1 次 drawElements！
     glBeginBatch(tex, alpha, clipY, 1 / texW, 1 / texH);
 
-    // 远侧胸鳍先画（鱼身背面，不穿帮）
-    pushPecGL(farSide);
+    const pecZGL = pecMeta ? Math.max(0, Math.min(L - 1, Math.round(pecMeta.anchorZ))) : -1;
+    let pecFarDrawnGL = false;
+    let pecNearDrawnGL = false;
 
     for (let z = 0; z < L; z++) {
+      if (z === pecZGL && !pecFarDrawnGL) {
+        pushPecGL(farSide);
+        pecFarDrawnGL = true;
+      }
       const dfItem = dorsalFl ? dorsalFl.byZ[z] : null;
       if (!layerPresent[z] && !dfItem) continue;
       const srcY = z * atlasStride;
@@ -1704,6 +1722,10 @@
             glPushQuad(lx + sx, ly + stripOffsetsY[k], sw, ch, sx, srcY, sw, ch, texW, texH);
           }
         }
+        if (z === pecZGL && !pecNearDrawnGL) {
+          pushPecGL(nearSide);
+          pecNearDrawnGL = true;
+        }
         continue;
       }
 
@@ -1730,9 +1752,12 @@
           glPushQuad(lx, ly, cw, ch, 0, srcY, cw, ch, texW, texH);
         }
       }
+      if (z === pecZGL && !pecNearDrawnGL) {
+        pushPecGL(nearSide);
+        pecNearDrawnGL = true;
+      }
     }
-    // 近侧胸鳍后画（近侧体表外，清晰划水不穿帮）
-    pushPecGL(nearSide);
+    if (pecZGL >= 0 && !pecNearDrawnGL) pushPecGL(nearSide);
 
     glFlushBatch();
     return hit;

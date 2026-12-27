@@ -1291,16 +1291,16 @@
             // 冲刺：贴身收起减阻
             pecFreqEff = p.pectoralFreq * 0.5;
             targetPecAmp = 0.12;
-            baseFlare = 0.26;
+            baseFlare = 0.56;
             sweepAmp = 0.08;
-            tuckBias = -0.62;
+            tuckBias = -0.24;
           } else if (f.state === STATES.GLIDE) {
             // 滑行：半收轻展
             pecFreqEff = p.pectoralFreq * 0.65;
             targetPecAmp = 0.25;
-            baseFlare = 0.58;
+            baseFlare = 0.72;
             sweepAmp = 0.16;
-            tuckBias = -0.26;
+            tuckBias = -0.14;
           } else if (f.state === STATES.TURN) {
             pecFreqEff = p.pectoralFreq * 1.45;
             targetPecAmp = 0.78;
@@ -1326,10 +1326,10 @@
         let targetRightFlare = baseFlare;
 
         if (turnMag > 0.12 && f.state !== STATES.BURST && f.finMode === "standard") {
-          const innerAngle = 0.48 + 0.12 * Math.sin(f.pectoralPhase);
-          const outerAngle = -0.52;
+          const innerAngle = 0.50 + 0.12 * Math.sin(f.pectoralPhase);
+          const outerAngle = -0.24;
           const innerFlare = 1.22;
-          const outerFlare = 0.30;
+          const outerFlare = 0.58;
           if (rightIsInner) {
             targetRightAngle = lerp(targetRightAngle, innerAngle, turnMag);
             targetRightFlare = lerp(targetRightFlare, innerFlare, turnMag);
