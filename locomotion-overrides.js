@@ -1,4 +1,4 @@
-// 鱼册 · 运动模态与水层精细覆盖表（由 tools/refurb/apply-all-refurb.js 自动生成）
+// 鱼册 · 物种级运动模态与水层精细覆盖（供 swim-engine.js 读取）
 (function (root) {
   "use strict";
   const OVERRIDES = {
@@ -240,7 +240,10 @@
   },
   "luoshizhaoxia": {
     "locomotion": "SHRIMP_CRAWL_DART",
-    "waterLayer": "bottom"
+    "waterLayer": "bottom",
+    "minYFrac": 0.83,
+    "maxYFrac": 0.91,
+    "baseSpeed": 22
   },
   "heikexia": {
     "locomotion": "SHRIMP_CRAWL_DART",
@@ -248,7 +251,10 @@
   },
   "aoxiadanshui": {
     "locomotion": "SHRIMP_CRAWL_DART",
-    "waterLayer": "bottom"
+    "waterLayer": "bottom",
+    "minYFrac": 0.83,
+    "maxYFrac": 0.91,
+    "baseSpeed": 22
   },
   "taihubai": {
     "locomotion": "SHRIMP_CRAWL_DART",
@@ -284,7 +290,10 @@
   },
   "zhonghuabie": {
     "locomotion": "RIGID_PADDLE",
-    "waterLayer": "bottom"
+    "waterLayer": "bottom",
+    "minYFrac": 0.76,
+    "maxYFrac": 0.9,
+    "baseSpeed": 22
   },
   "caogui": {
     "locomotion": "RIGID_PADDLE",
@@ -308,7 +317,10 @@
   },
   "chanchu": {
     "locomotion": "RIGID_PADDLE",
-    "waterLayer": "bottom"
+    "waterLayer": "bottom",
+    "minYFrac": 0.74,
+    "maxYFrac": 0.9,
+    "baseSpeed": 20
   },
   "rongyuan": {
     "locomotion": "EEL_ANGUILIFORM",
@@ -500,7 +512,11 @@
   },
   "tantuyu": {
     "locomotion": "FISH_CARANGIFORM",
-    "waterLayer": "bottom"
+    "waterLayer": "bottom",
+    "minYFrac": 0.8,
+    "maxYFrac": 0.91,
+    "baseSpeed": 20,
+    "burstMult": 1.75
   },
   "wuyu": {
     "locomotion": "FISH_CARANGIFORM",
@@ -703,8 +719,12 @@
     "waterLayer": "mid"
   },
   "hezhenyu": {
-    "locomotion": "EEL_ANGUILIFORM",
-    "waterLayer": "top"
+    "locomotion": "FISH_FAST_CRUISE",
+    "waterLayer": "top",
+    "minYFrac": 0.14,
+    "maxYFrac": 0.34,
+    "baseSpeed": 88,
+    "burstMult": 2.1
   },
   "choudu": {
     "locomotion": "FISH_CARANGIFORM",
@@ -1244,11 +1264,17 @@
   },
   "pipixia": {
     "locomotion": "SHRIMP_CRAWL_DART",
-    "waterLayer": "bottom"
+    "waterLayer": "bottom",
+    "minYFrac": 0.83,
+    "maxYFrac": 0.91,
+    "baseSpeed": 22
   },
   "fuguixia": {
     "locomotion": "SHRIMP_CRAWL_DART",
-    "waterLayer": "bottom"
+    "waterLayer": "bottom",
+    "minYFrac": 0.83,
+    "maxYFrac": 0.91,
+    "baseSpeed": 22
   },
   "duixia": {
     "locomotion": "SHRIMP_CRAWL_DART",
@@ -1276,23 +1302,38 @@
   },
   "xiaolongxia": {
     "locomotion": "SHRIMP_CRAWL_DART",
-    "waterLayer": "bottom"
+    "waterLayer": "bottom",
+    "minYFrac": 0.83,
+    "maxYFrac": 0.91,
+    "baseSpeed": 22
   },
   "boshidunlongxia": {
     "locomotion": "SHRIMP_CRAWL_DART",
-    "waterLayer": "bottom"
+    "waterLayer": "bottom",
+    "minYFrac": 0.83,
+    "maxYFrac": 0.91,
+    "baseSpeed": 22
   },
   "aolong": {
     "locomotion": "SHRIMP_CRAWL_DART",
-    "waterLayer": "bottom"
+    "waterLayer": "bottom",
+    "minYFrac": 0.83,
+    "maxYFrac": 0.91,
+    "baseSpeed": 22
   },
   "qinglongxia": {
     "locomotion": "SHRIMP_CRAWL_DART",
-    "waterLayer": "bottom"
+    "waterLayer": "bottom",
+    "minYFrac": 0.83,
+    "maxYFrac": 0.91,
+    "baseSpeed": 22
   },
   "pipaxia": {
     "locomotion": "SHRIMP_CRAWL_DART",
-    "waterLayer": "bottom"
+    "waterLayer": "bottom",
+    "minYFrac": 0.83,
+    "maxYFrac": 0.91,
+    "baseSpeed": 22
   },
   "hongmoxia": {
     "locomotion": "SHRIMP_CRAWL_DART",
@@ -1464,19 +1505,35 @@
   },
   "shiziyu": {
     "locomotion": "RIGID_FIN_FISH",
-    "waterLayer": "mid"
+    "waterLayer": "mid",
+    "minYFrac": 0.42,
+    "maxYFrac": 0.8,
+    "baseSpeed": 18,
+    "burstMult": 1.4
   },
   "haima": {
     "locomotion": "SEAHORSE_UPRIGHT",
     "waterLayer": "mid"
   },
   "caohailong": {
-    "locomotion": "SEAHORSE_UPRIGHT",
-    "waterLayer": "mid"
+    "locomotion": "RIGID_FIN_FISH",
+    "waterLayer": "mid",
+    "minYFrac": 0.3,
+    "maxYFrac": 0.72,
+    "baseSpeed": 16,
+    "burstMult": 1.35,
+    "waveAmp": 0.06,
+    "locomotionLabel": "水平漂游 · 背鳍微振"
   },
   "yehailong": {
-    "locomotion": "SEAHORSE_UPRIGHT",
-    "waterLayer": "mid"
+    "locomotion": "RIGID_FIN_FISH",
+    "waterLayer": "mid",
+    "minYFrac": 0.3,
+    "maxYFrac": 0.72,
+    "baseSpeed": 16,
+    "burstMult": 1.35,
+    "waveAmp": 0.06,
+    "locomotionLabel": "水平漂游 · 背鳍微振"
   },
   "huangxiangtun": {
     "locomotion": "RIGID_FIN_FISH",
@@ -1504,7 +1561,11 @@
   },
   "qilinyu": {
     "locomotion": "RIGID_FIN_FISH",
-    "waterLayer": "bottom"
+    "waterLayer": "bottom",
+    "minYFrac": 0.72,
+    "maxYFrac": 0.89,
+    "baseSpeed": 16,
+    "burstMult": 1.4
   },
   "zileida": {
     "locomotion": "FISH_CARANGIFORM",
@@ -1564,11 +1625,19 @@
   },
   "xixuewuzei": {
     "locomotion": "CEPHALOPOD_JET",
-    "waterLayer": "mid"
+    "waterLayer": "mid",
+    "minYFrac": 0.36,
+    "maxYFrac": 0.76,
+    "baseSpeed": 20,
+    "burstMult": 1.45
   },
   "xiaofeixiang": {
     "locomotion": "CEPHALOPOD_JET",
-    "waterLayer": "bottom"
+    "waterLayer": "mid",
+    "minYFrac": 0.38,
+    "maxYFrac": 0.76,
+    "baseSpeed": 18,
+    "burstMult": 1.35
   },
   "shuidiyu": {
     "locomotion": "RIGID_FIN_FISH",
@@ -1716,7 +1785,10 @@
   },
   "haita": {
     "locomotion": "OTTER_SURFACE",
-    "waterLayer": "top"
+    "waterLayer": "top",
+    "minYFrac": 0.095,
+    "maxYFrac": 0.165,
+    "verticalWaveAmp": 0
   },
   "lvhaigui": {
     "locomotion": "RIGID_PADDLE",
@@ -1741,8 +1813,26 @@
   "lanhuanhaishe": {
     "locomotion": "EEL_ANGUILIFORM",
     "waterLayer": "mid"
+  },
+  "gebulinsha": {
+    "locomotion": "FISH_CARANGIFORM",
+    "waterLayer": "mid",
+    "minYFrac": 0.42,
+    "maxYFrac": 0.8,
+    "baseSpeed": 28,
+    "burstMult": 1.35,
+    "waveFreq": 3
+  },
+  "jukousha": {
+    "locomotion": "FISH_CARANGIFORM",
+    "waterLayer": "mid",
+    "minYFrac": 0.38,
+    "maxYFrac": 0.78,
+    "baseSpeed": 26,
+    "burstMult": 1.35,
+    "waveFreq": 2.8
   }
 };
+  root.YUCE_LOCOMOTION_OVERRIDES = OVERRIDES;
   if (typeof module !== "undefined" && module.exports) module.exports = OVERRIDES;
-  if (root) root.YUCE_LOCOMOTION_OVERRIDES = OVERRIDES;
 })(typeof window !== "undefined" ? window : globalThis);

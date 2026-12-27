@@ -453,7 +453,7 @@ function buildOctopus(st, origSlices) {
     });
   }
 
-  st.limbs = { mode: "octopus", jetReverse: false, palette: pal, parts };
+  st.limbs = { mode: "octopus", jetReverse: true, palette: pal, parts };
 }
 
 function buildBellCephalopod(st, origSlices) {
@@ -500,7 +500,7 @@ function buildBellCephalopod(st, origSlices) {
     });
   }
 
-  st.limbs = { mode: "octopus", jetReverse: false, palette: pal, parts };
+  st.limbs = { mode: "octopus", jetReverse: true, palette: pal, parts };
 }
 
 function buildSquid(st, origSlices) {

@@ -30,12 +30,12 @@
 
   function decodeFinVoxels(st) {
     const fins = st.fins;
-    if (!fins || !fins.palette) return [];
+    const list = [];
+    if (fins && fins.palette) {
     const fpal = {};
     for (const k of Object.keys(fins.palette)) {
       fpal[k] = fins.palette[k] ? hexToRgba(fins.palette[k]) : null;
     }
-    const list = [];
     for (const partName of ["dorsal", "caudal", "anal", "pelvic"]) {
       const part = fins[partName];
       if (!part || !Array.isArray(part.layers)) continue;
@@ -73,6 +73,7 @@
           }
         }
       }
+    }
     }
     if (st.limbs && st.limbs.palette && Array.isArray(st.limbs.parts)) {
       const lpal = {};

@@ -147,14 +147,18 @@
   function computeSizeScale(avgLenCm) {
     const cm = Math.max(1.5, avgLenCm || 25);
     let scale;
-    if (cm <= 15) {
-      scale = 0.66 + (Math.log(cm / 1.5) / Math.log(15 / 1.5)) * 0.30;
-    } else if (cm <= 60) {
-      scale = 0.96 + (Math.log(cm / 15) / Math.log(60 / 15)) * 0.38;
-    } else if (cm <= 250) {
-      scale = 1.34 + (Math.log(cm / 60) / Math.log(250 / 60)) * 0.40;
+    if (cm <= 6) {
+      scale = 0.40 + (Math.log(cm / 1.5) / Math.log(6 / 1.5)) * 0.16;
+    } else if (cm <= 18) {
+      scale = 0.56 + (Math.log(cm / 6) / Math.log(18 / 6)) * 0.28;
+    } else if (cm <= 55) {
+      scale = 0.84 + (Math.log(cm / 18) / Math.log(55 / 18)) * 0.38;
+    } else if (cm <= 220) {
+      scale = 1.22 + (Math.log(cm / 55) / Math.log(220 / 55)) * 0.56;
+    } else if (cm <= 700) {
+      scale = 1.78 + (Math.log(cm / 220) / Math.log(700 / 220)) * 0.54;
     } else {
-      scale = 1.74 + clamp(Math.log(cm / 250) / Math.log(3000 / 250), 0, 1) * 0.34;
+      scale = 2.32 + clamp(Math.log(cm / 700) / Math.log(3000 / 700), 0, 1) * 0.54;
     }
     return +scale.toFixed(3);
   }
@@ -233,9 +237,12 @@
     if ((group === "龟鳖两栖" || group === "海兽海龟") && /海龟|玳瑁|棱皮龟|草龟|红耳龟|中华鳖|牛蛙|侧褶蛙|蟾蜍/.test(name)) {
       return LOCOMOTION.RIGID_PADDLE;
     }
-    // 12. 海马 / 海龙（直立微振）
-    if (/海马|海龙/.test(name)) {
+    // 12. 海马（直立微振；草海龙/叶海龙水平漂游走 RIGID_FIN_FISH）
+    if (/海马/.test(name)) {
       return LOCOMOTION.SEAHORSE_UPRIGHT;
+    }
+    if (/海龙/.test(name)) {
+      return LOCOMOTION.RIGID_FIN_FISH;
     }
     // 13. 鳐 / 魟 / 蝠鲼（双翼扇动）
     if (/鳐|魟|蝠鲼|魔鬼鱼/.test(name)) {
@@ -253,16 +260,16 @@
     if (/翻车鱼|箱鲀|河豚|刺豚|马面鲀|鳞鲀|炮弹|狮子鱼|鮟鱇|足球鱼|水滴鱼/.test(name)) {
       return LOCOMOTION.RIGID_FIN_FISH;
     }
-    // 17. 高速巡游鱼（金枪鱼/旗鱼/剑鱼/鲨鱼/鲣鱼/鲯鳅/鲭/鲅）
-    if (/金枪|旗鱼|剑鱼|马林|鲨|鲣鱼|鲯鳅|鲭|鲅/.test(name)) {
+    // 17. 高速巡游鱼（排除深海慢游鲨如哥布林鲨/巨口鲨）
+    if (/金枪|旗鱼|剑鱼|马林|鲣鱼|鲯鳅|鲭|鲅|颚针鱼/.test(name) || (/鲨/.test(name) && group !== "深海奇观")) {
       return LOCOMOTION.FISH_FAST_CRUISE;
     }
     // 18. 其余常规行波鱼
     return LOCOMOTION.FISH_CARANGIFORM;
   }
 
-  const TOP_FISH_RE = /飞鱼|鱵|针鱼|白条|餐条|马口|翘嘴|鳡|雀鳝|银龙|红龙|小丑鱼|蓝吊|粉蓝吊|黄吊|蝴蝶鱼|关刀|青魔|三点白|秋刀|沙丁|鳀|凤尾|银鱼|人字蝶|月眉蝶|石美人/;
-  const BOTTOM_FISH_RE = /石斑|虾虎|弹涂|狗母|牛尾|黄颡|鲶|鲇|鮟鱇|水滴鱼|足球鱼|麒麟鱼|泥鳅|黄鳝|副鳅/;
+  const TOP_FISH_RE = /飞鱼|鱵|针鱼|白条|餐条|马口|翘嘴|鳡|雀鳝|银龙|红龙|秋刀|沙丁|鳀|凤尾|银鱼/;
+  const BOTTOM_FISH_RE = /石斑|虾虎|弹涂|狗母|牛尾|黄颡|鲶|鲇|清道夫|沙塘鳢|塘鳢|石爬|爬岩|鮡|鮟鱇|水滴鱼|足球鱼|麒麟鱼|泥鳅|黄鳝|副鳅/;
 
   function deriveSpeciesProfile(species, stack) {
     const sp = species || {};
@@ -344,7 +351,7 @@
         break;
 
       case LOCOMOTION.SHRIMP_CRAWL_DART:
-        waterLayer = "bottom"; minYFrac = 0.79; maxYFrac = 0.895;
+        waterLayer = "bottom"; minYFrac = 0.83; maxYFrac = 0.91;
         baseSpeed = 26; burstMult = 4.2; turnRate = 1.5;
         waveAmp = 0.06; waveFreq = 3.2; pectoralFreq = 5.5; schoolAffinity = 0.35;
         break;
@@ -372,9 +379,9 @@
         break;
 
       case LOCOMOTION.OTTER_SURFACE:
-        waterLayer = "top"; minYFrac = 0.095; maxYFrac = 0.17;
+        waterLayer = "top"; minYFrac = 0.095; maxYFrac = 0.165;
         baseSpeed = 22; burstMult = 1.6; turnRate = 1.1;
-        waveAmp = 0; verticalWaveAmp = 0.18; waveFreq = 2.4;
+        waveAmp = 0; verticalWaveAmp = 0; waveFreq = 2.4;
         pectoralFreq = 3.6; schoolAffinity = 0.4;
         break;
 
@@ -405,7 +412,9 @@
         break;
 
       case LOCOMOTION.RAY_FLAP:
-        waterLayer = "bottom"; minYFrac = 0.52; maxYFrac = 0.85;
+        waterLayer = /蝠鲼|魔鬼鱼/.test(name) ? "mid" : "bottom";
+        minYFrac = /蝠鲼|魔鬼鱼/.test(name) ? 0.26 : 0.68;
+        maxYFrac = /蝠鲼|魔鬼鱼/.test(name) ? 0.68 : 0.90;
         baseSpeed = 48; burstMult = 1.7; turnRate = 1.15;
         waveAmp = 0; verticalWaveAmp = 0.2; wingAmp = 1.0; waveFreq = 2.8;
         pectoralFreq = 0; schoolAffinity = 0.35;
@@ -444,10 +453,12 @@
         break;
 
       default: // FISH_CARANGIFORM
-        if (TOP_FISH_RE.test(name) || (group === "珊瑚礁" && avgLenCm <= 18)) {
+        if (TOP_FISH_RE.test(name)) {
           waterLayer = "top"; minYFrac = 0.14; maxYFrac = 0.40;
         } else if (BOTTOM_FISH_RE.test(name)) {
-          waterLayer = "bottom"; minYFrac = 0.66; maxYFrac = 0.86;
+          waterLayer = "bottom"; minYFrac = 0.78; maxYFrac = 0.90;
+        } else if (group === "珊瑚礁") {
+          waterLayer = "mid"; minYFrac = 0.36; maxYFrac = 0.78;
         } else {
           waterLayer = "mid"; minYFrac = 0.28; maxYFrac = 0.72;
         }
@@ -465,9 +476,9 @@
       if (ov.waterLayer === "top" || ov.waterLayer === "mid" || ov.waterLayer === "bottom") {
         waterLayer = ov.waterLayer;
         if (ov.minYFrac == null && ov.maxYFrac == null) {
-          if (waterLayer === "top") { minYFrac = 0.14; maxYFrac = 0.42; }
+          if (waterLayer === "top" && locomotion !== LOCOMOTION.OTTER_SURFACE) { minYFrac = 0.14; maxYFrac = 0.42; }
           else if (waterLayer === "mid") { minYFrac = 0.26; maxYFrac = 0.72; }
-          else { minYFrac = 0.66; maxYFrac = 0.89; }
+          else { minYFrac = 0.76; maxYFrac = 0.90; if (locomotion === LOCOMOTION.FISH_CARANGIFORM && ov.baseSpeed == null) baseSpeed = Math.min(baseSpeed, 28); }
         }
       }
       if (typeof ov.minYFrac === "number") minYFrac = ov.minYFrac;
@@ -727,9 +738,11 @@
         pectoralLeftFlare: 0.82,
         pectoralRightFlare: 0.82,
         dorsalFlutterPhase: this.rng() * Math.PI * 2,
-        dorsalFlutterAmp: profile.locomotion === LOCOMOTION.SEAHORSE_UPRIGHT ? 1.0 : 0.28,
+        dorsalFlutterAmp: (profile.locomotion === LOCOMOTION.SEAHORSE_UPRIGHT || /海马|海龙/.test(profile.name)) ? 1.0 : 0.28,
         limbMode: (stack && stack.limbs && stack.limbs.mode) || null,
-        limbJetReverse: !!(stack && stack.limbs && stack.limbs.jetReverse),
+        limbJetReverse: !!(stack && stack.limbs && stack.limbs.jetReverse) || profile.speciesId === "yingwuluo",
+        isSurfacing: false,
+        breathTimer: 5 + this.rng() * 8,
         limbPhase: this.rng() * Math.PI * 2,
         limbJet: 0,
         frogKickTuck: 0,
@@ -924,12 +937,18 @@
         else if (r < 0.64) { f.state = STATES.HOVER; f.stateTimer = 1.4 + this.rng() * 2.4; }
         else { f.state = STATES.CRUISE; f.stateTimer = 2.5 + this.rng() * 4.0; }
       }
-      // 鲸豚/海兽/海龟周期性缓缓上浮换气
-      if (
-        (loc === LOCOMOTION.CETACEAN_FLUKE || loc === LOCOMOTION.PINNIPED_SWIM || loc === LOCOMOTION.RIGID_PADDLE) &&
-        r < 0.26
-      ) {
-        f.targetY = this.height * 0.14;
+      // 肺呼吸海洋脊椎动物（鲸豚/海兽/海龟/海牛/儒艮/海鬣蜥/海蛇）周期性上浮换气
+      const isAirBreather =
+        loc === LOCOMOTION.CETACEAN_FLUKE ||
+        loc === LOCOMOTION.PINNIPED_SWIM ||
+        (loc === LOCOMOTION.RIGID_PADDLE && /海龟|玳瑁|棱皮龟/.test(f.profile.name)) ||
+        f.speciesId === "hailiexi" ||
+        f.speciesId === "lanhuanhaishe";
+      if (f.isSurfacing) {
+        f.targetY = this.height * 0.12;
+      } else if (isAirBreather && r < 0.35) {
+        f.isSurfacing = true;
+        f.targetY = this.height * 0.12;
       } else {
         f.targetY = lerp(this.height * f.profile.minYFrac, this.height * f.profile.maxYFrac, this.rng());
       }
@@ -951,6 +970,15 @@
 
         f.stateTimer -= effDt;
         if (f.stateTimer <= 0) this._transitionState(f);
+        const _isAirB = loc === LOCOMOTION.CETACEAN_FLUKE || loc === LOCOMOTION.PINNIPED_SWIM || (loc === LOCOMOTION.RIGID_PADDLE && /海龟|玳瑁|棱皮龟/.test(p.name)) || f.speciesId === "hailiexi" || f.speciesId === "lanhuanhaishe";
+        if (_isAirB && !f.isSurfacing) {
+          f.breathTimer -= effDt;
+          if (f.breathTimer <= 0) {
+            f.isSurfacing = true;
+            f.targetY = this.height * 0.12;
+            f.breathTimer = 13 + this.rng() * 8;
+          }
+        }
 
         // ===== 分支 A：固着生物（海葵/管虫/海鞘/藤壶） =====
         if (loc === LOCOMOTION.SESSILE_SWAY) {
@@ -1106,8 +1134,10 @@
           steerZ -= (1.4 + u * 3.0); wallUrgency = Math.max(wallUrgency, u * 0.8);
         }
 
-        const layerMinY = this.height * p.minYFrac;
-        const layerMaxY = Math.min(this.height * p.maxYFrac, sandSurfaceY(f.x, this.height) - 10);
+        if (f.isSurfacing && f.y <= this.height * 0.16) f.isSurfacing = false;
+        const layerMinY = f.isSurfacing ? this.height * 0.10 : this.height * p.minYFrac;
+        const layerMaxY = Math.min(this.height * p.maxYFrac, sandSurfaceY(f.x, this.height) - 6);
+        if (f.isSurfacing) steerY -= 1.85;
         if (f.y < layerMinY) steerY += clamp((layerMinY - f.y) / 60, 0, 1) * 1.4;
         else if (f.y > layerMaxY) steerY -= clamp((f.y - layerMaxY) / 60, 0, 1) * 1.4;
 
@@ -1163,8 +1193,9 @@
           steerY += clamp(cy / 90, -0.5, 0.5) * w * 0.5;
         }
 
-        // 平滑转向（角速度受限）
-        const desiredYaw = Math.atan2(steerZ, steerX);
+        // 平滑转向（角速度受限；反向喷水头足类沿 yaw+π 运动，转向角需同步翻转以远离缸壁）
+        const isJetRevSteer = loc === LOCOMOTION.CEPHALOPOD_JET && f.limbJetReverse;
+        const desiredYaw = isJetRevSteer ? wrapAngle(Math.atan2(steerZ, steerX) + Math.PI) : Math.atan2(steerZ, steerX);
         const yawDiff = wrapAngle(desiredYaw - f.yaw);
         if ((wallUrgency > 0.25 || avoidUrgency > 0.45 || Math.abs(yawDiff) > 0.65) && f.state !== STATES.BURST) {
           if (f.state !== STATES.TURN && loc !== LOCOMOTION.JELLYFISH_PULSE && loc !== LOCOMOTION.OTTER_SURFACE) {
@@ -1177,7 +1208,7 @@
         f.yawVel = lerp(f.yawVel, desiredYawVel, clamp(effDt * 6.5, 0, 1));
         if (loc === LOCOMOTION.CEPHALOPOD_JET) {
           const uJet = limbCycleU(f.pulsePhase || 0);
-          if (uJet < 0.45) f.yawVel *= 0.10; // 喷水与滑行前段锁航向，直线冲刺
+          if (uJet < 0.45 && wallUrgency < 0.25) f.yawVel *= 0.10; // 喷水与滑行前段锁航向，直线冲刺
         }
         f.yaw = wrapAngle(f.yaw + f.yawVel * effDt);
 
@@ -1224,8 +1255,12 @@
             steerY += 0.45; // 弹射后落回底栖
           } else if (f.state === STATES.HOVER) {
             targetSpeed = 2;
+            const sandY = sandSurfaceY(f.x, this.height) - 6;
+            steerY = clamp((sandY - f.y) * 0.09, -1.0, 1.4);
           } else {
             targetSpeed = p.baseSpeed;
+            const sandY = sandSurfaceY(f.x, this.height) - 10;
+            if (f.y < sandY - 12) steerY += 0.65;
           }
           f.crawlBob = f.state === STATES.CRUISE ? Math.abs(Math.sin(this.time * 8 + f.noiseSeed)) * 1.6 : 0;
         } else if (loc === LOCOMOTION.CEPHALOPOD_JET) {
@@ -1255,7 +1290,14 @@
         } else {
           if (f.state === STATES.BURST) { targetSpeed = p.baseSpeed * p.burstMult; speedLerp = 5.5; }
           else if (f.state === STATES.GLIDE) { targetSpeed = p.baseSpeed * 0.46; speedLerp = 1.6; }
-          else if (f.state === STATES.HOVER) { targetSpeed = p.baseSpeed * 0.14; speedLerp = 3.2; }
+          else if (f.state === STATES.HOVER) {
+            targetSpeed = p.baseSpeed * 0.12; speedLerp = 3.2;
+            // 底栖鱼、鳐/魟、中华鳖、蟾蜍在 HOVER 时下沉贴沙静伏，不再半空悬停
+            if (p.waterLayer === "bottom" && (loc === LOCOMOTION.RAY_FLAP || loc === LOCOMOTION.RIGID_PADDLE || loc === LOCOMOTION.FISH_CARANGIFORM || loc === LOCOMOTION.EEL_ANGUILIFORM || loc === LOCOMOTION.RIGID_FIN_FISH)) {
+              const restY = sandSurfaceY(f.x, this.height) - 7;
+              steerY = clamp((restY - f.y) * 0.08, -1.2, 1.4);
+            }
+          }
           else if (f.state === STATES.TURN) { targetSpeed = p.baseSpeed * 0.78; speedLerp = 2.8; }
         }
 
