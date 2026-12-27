@@ -73,6 +73,20 @@
     return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
   }
 
+  function hexToRgba(h) {
+    h = String(h).replace("#", "");
+    const r = parseInt(h.slice(0, 2), 16);
+    const g = parseInt(h.slice(2, 4), 16);
+    const b = parseInt(h.slice(4, 6), 16);
+    const a = h.length >= 8 ? parseInt(h.slice(6, 8), 16) : 255;
+    return [r, g, b, a];
+  }
+
+  function compStackAlpha(aByte, stamps) {
+    const a = Math.max(0, Math.min(1, aByte / 255));
+    return Math.round(255 * (1 - Math.pow(1 - a, 1 / Math.max(1, stamps))));
+  }
+
   function bakeSpecies(speciesId) {
     if (bakedCache.has(speciesId)) return bakedCache.get(speciesId);
     const st = STACK_BY_ID[speciesId];
@@ -98,6 +112,37 @@
             if (x > maxX) maxX = x;
             if (y < minY) minY = y;
             if (y > maxY) maxY = y;
+          }
+        }
+      }
+    }
+    // 若物种携带独立鱼鳍数据 (st.fins)，把静态中线鳍（背/尾/臀/腹）纳入包围盒
+    const finData = st.fins && st.fins.palette ? st.fins : null;
+    const finPal = finData ? Object.create(null) : null;
+    const staticFinParts = [];
+    if (finData) {
+      for (const k of Object.keys(finData.palette)) {
+        finPal[k] = finData.palette[k] ? hexToRgba(finData.palette[k]) : null;
+      }
+      const isFlutterDorsal = !!(finData.dorsal && finData.dorsal.flutter);
+      for (const partName of ["dorsal", "caudal", "anal", "pelvic"]) {
+        if (partName === "dorsal" && isFlutterDorsal) continue;
+        const part = finData[partName];
+        if (!part || !Array.isArray(part.layers) || !part.layers.length) continue;
+        staticFinParts.push(part);
+        for (const fl of part.layers) {
+          if (fl.z < 0 || fl.z >= L) continue;
+          for (let ry = 0; ry < fl.rows.length; ry++) {
+            const rstr = fl.rows[ry];
+            for (let rx = 0; rx < rstr.length; rx++) {
+              const ch = rstr[rx];
+              if (ch === "." || !finPal[ch]) continue;
+              const fx = fl.x0 + rx, fy = fl.y0 + ry;
+              if (fx < minX) minX = fx;
+              if (fx > maxX) maxX = fx;
+              if (fy < minY) minY = fy;
+              if (fy > maxY) maxY = fy;
+            }
           }
         }
       }
@@ -227,13 +272,128 @@
       layers[z] = bodyC;
     }
 
-    // 把该物种全部非空切片纵向拼进一张不可变图集：逐帧只从这张静态纹理取样，
-    // 帧内不再写任何离屏画布（iOS WebKit 不会因「刚写完又读回」而强制 GPU 同步）。
-    // 层与层之间留 2px 透明隔离带，缩放取样时不会串到相邻层。
+    // 第 3 遍：把半透明中线鱼鳍（背鳍/尾鳍/臀鳍/腹鳍）叠加到对应 z 切片上（仅填充非实体空位，保留真实半透明层次）
+    if (staticFinParts.length > 0) {
+      const finByZ = new Array(L);
+      for (const part of staticFinParts) {
+        for (const fl of part.layers) {
+          if (fl.z < 0 || fl.z >= L) continue;
+          if (!finByZ[fl.z]) finByZ[fl.z] = [];
+          finByZ[fl.z].push(fl);
+        }
+      }
+      for (let z = 0; z < L; z++) {
+        const flist = finByZ[z];
+        if (!flist) continue;
+        let layerC = layers[z];
+        if (!layerC) {
+          layerC = document.createElement("canvas");
+          layerC.width = cw;
+          layerC.height = chH;
+          layers[z] = layerC;
+        }
+        const fctx = layerC.getContext("2d");
+        const fImg = fctx.getImageData(0, 0, cw, chH);
+        const fd = fImg.data;
+        const zOff = z * sliceArea;
+        for (const fl of flist) {
+          for (let ry = 0; ry < fl.rows.length; ry++) {
+            const rstr = fl.rows[ry];
+            const vy = fl.y0 + ry - minY;
+            if (vy < 0 || vy >= extY) continue;
+            for (let rx = 0; rx < rstr.length; rx++) {
+              const ch = rstr[rx];
+              if (ch === "." || !finPal[ch]) continue;
+              const vx = fl.x0 + rx - minX;
+              if (vx < 0 || vx >= extX) continue;
+              // 实体鱼身优先，鳍只在身体外部/空位呈现半透明
+              if (voxSolid[zOff + vy * extX + vx]) continue;
+              const rgba = finPal[ch];
+              const o = ((vy + pad) * cw + (vx + pad)) * 4;
+              // 仅覆盖空像素或描边像素，保留清透的半透明鳍膜与深色鳍边
+              if (fd[o + 3] === 255 && voxSolid[zOff + vy * extX + vx]) continue;
+              fd[o] = rgba[0];
+              fd[o + 1] = rgba[1];
+              fd[o + 2] = rgba[2];
+              fd[o + 3] = compStackAlpha(rgba[3], 2.2);
+            }
+          }
+        }
+        fctx.putImageData(fImg, 0, 0);
+      }
+    }
+
+    // 计算额外图集行高度：把可活动胸鳍（左右各一张）与海马高频扇动背鳍塞入同一张静态 atlas，
+    // 保证每条鱼依然只需 1 次 WebGL Draw Call、0 次额外纹理切换！
     const atlasStride = chH + 2;
+    let extraH = 0;
+    let atlasW = Math.max(1, cw);
+    let pecMeta = null;
+    if (finData && finData.pectoral && Array.isArray(finData.pectoral.grid)) {
+      const p = finData.pectoral;
+      const pw = p.width, ph = p.height;
+      atlasW = Math.max(atlasW, pw * 2 + 6);
+      pecMeta = {
+        rightX: 1,
+        rightY: L * atlasStride + 2,
+        leftX: pw + 4,
+        leftY: L * atlasStride + 2,
+        w: pw,
+        h: ph,
+        pivotX: p.pivotX,
+        pivotYRight: p.pivotY,
+        pivotYLeft: ph - 1 - p.pivotY,
+        anchorX: p.anchorX,
+        anchorY: p.anchorY,
+        offsetY: p.offsetY,
+        anchorZ: p.anchorZ,
+        thickness: Math.max(1, p.thickness || 2),
+        restAngle: p.restAngle || 0,
+        maxSweep: p.maxSweep || 0.5,
+      };
+      extraH += ph + 6;
+    }
+
+    let dorsalFlutter = null;
+    if (finData && finData.dorsal && finData.dorsal.flutter && Array.isArray(finData.dorsal.layers) && finData.dorsal.layers.length) {
+      const flCfg = finData.dorsal.flutter;
+      const flLayers = [];
+      let curY = L * atlasStride + extraH + 2;
+      for (const fl of finData.dorsal.layers) {
+        const fw = fl.rows[0] ? fl.rows[0].length : 0;
+        const fh = fl.rows.length;
+        if (!fw || !fh) continue;
+        atlasW = Math.max(atlasW, fw + 4);
+        flLayers.push({
+          z: fl.z,
+          x0: fl.x0,
+          y0: fl.y0,
+          w: fw,
+          h: fh,
+          srcX: 1,
+          srcY: curY,
+          rows: fl.rows,
+        });
+        curY += fh + 3;
+      }
+      if (flLayers.length) {
+        extraH = curY - L * atlasStride + 2;
+        dorsalFlutter = {
+          freqHz: flCfg.freqHz || 14,
+          waveAmpVox: flCfg.waveAmpVox || 2.0,
+          waveK: flCfg.waveK || 3.8,
+          zMin: flCfg.zMin != null ? flCfg.zMin : flLayers[0].z,
+          zMax: flCfg.zMax != null ? flCfg.zMax : flLayers[flLayers.length - 1].z,
+          layers: flLayers,
+          byZ: Object.create(null),
+        };
+        for (const item of flLayers) dorsalFlutter.byZ[item.z] = item;
+      }
+    }
+
     const atlas = document.createElement("canvas");
-    atlas.width = Math.max(1, cw);
-    atlas.height = Math.max(1, L * atlasStride);
+    atlas.width = atlasW;
+    atlas.height = Math.max(1, L * atlasStride + extraH);
     const actx = atlas.getContext("2d");
     actx.imageSmoothingEnabled = false;
     const layerPresent = new Uint8Array(L);
@@ -243,10 +403,61 @@
       actx.drawImage(layers[z], 0, z * atlasStride);
     }
 
+    // 烘焙可活动左右胸鳍子图到图集底部
+    if (pecMeta) {
+      const p = finData.pectoral;
+      const pw = pecMeta.w, ph = pecMeta.h;
+      const rImg = actx.createImageData(pw, ph);
+      const lImg = actx.createImageData(pw, ph);
+      const rd = rImg.data, ld = lImg.data;
+      for (let y = 0; y < ph; y++) {
+        const row = p.grid[y] || "";
+        const my = ph - 1 - y;
+        for (let x = 0; x < pw; x++) {
+          const ch = row[x];
+          if (!ch || ch === "." || !finPal[ch]) continue;
+          const rgba = finPal[ch];
+          const a = compStackAlpha(rgba[3], pecMeta.thickness);
+          const ro = (y * pw + x) * 4;
+          rd[ro] = rgba[0]; rd[ro + 1] = rgba[1]; rd[ro + 2] = rgba[2]; rd[ro + 3] = a;
+          const lo = (my * pw + x) * 4;
+          ld[lo] = rgba[0]; ld[lo + 1] = rgba[1]; ld[lo + 2] = rgba[2]; ld[lo + 3] = a;
+        }
+      }
+      actx.putImageData(rImg, pecMeta.rightX, pecMeta.rightY);
+      actx.putImageData(lImg, pecMeta.leftX, pecMeta.leftY);
+    }
+
+    // 烘焙海马高频扇动背鳍子图到图集底部
+    if (dorsalFlutter) {
+      for (const item of dorsalFlutter.layers) {
+        const dImg = actx.createImageData(item.w, item.h);
+        const dd = dImg.data;
+        for (let ry = 0; ry < item.h; ry++) {
+          const row = item.rows[ry] || "";
+          for (let rx = 0; rx < item.w; rx++) {
+            const ch = row[rx];
+            if (!ch || ch === "." || !finPal[ch]) continue;
+            const rgba = finPal[ch];
+            const o = (ry * item.w + rx) * 4;
+            dd[o] = rgba[0];
+            dd[o + 1] = rgba[1];
+            dd[o + 2] = rgba[2];
+            dd[o + 3] = compStackAlpha(rgba[3], 2.6);
+          }
+        }
+        actx.putImageData(dImg, item.srcX, item.srcY);
+        delete item.rows;
+      }
+    }
+
     const vertSpan = L * layerStep;
     const maxSpan = Math.max(extX, vertSpan, 30);
     const out = {
       id: speciesId,
+      minX,
+      minY,
+      pad,
       extX,
       extY,
       cw,
@@ -258,6 +469,8 @@
       atlas,
       atlasStride,
       layerPresent,
+      pecMeta,
+      dorsalFlutter,
     };
     bakedCache.set(speciesId, out);
     return out;
@@ -814,11 +1027,66 @@
     const atlas = baked.atlas;
     const atlasStride = baked.atlasStride;
     const layerPresent = baked.layerPresent;
+    const pecMeta = baked.pecMeta;
+    const dorsalFl = baked.dorsalFlutter;
+    const nearSide = cosYaw >= 0 ? 1 : -1;
+    const farSide = -nearSide;
+
+    function drawPec2D(side) {
+      if (!pecMeta) return;
+      const ang = side > 0 ? (f.pectoralRightAngle || 0) : (f.pectoralLeftAngle || 0);
+      const flare = clampNum(side > 0 ? (f.pectoralRightFlare || 0.85) : (f.pectoralLeftFlare || 0.85), 0.25, 1.25);
+      const axLocal = pecMeta.anchorX - baked.minX + baked.pad;
+      const stripIdx = hasHorizWave && numStrips > 1 ? Math.max(0, Math.min(numStrips - 1, Math.floor(axLocal / stripW))) : -1;
+      const waveOffY = stripIdx >= 0 ? stripOffsetsY[stripIdx] : 0;
+      const srcX = side > 0 ? pecMeta.rightX : pecMeta.leftX;
+      const srcY = side > 0 ? pecMeta.rightY : pecMeta.leftY;
+      const pivY = side > 0 ? pecMeta.pivotYRight : pecMeta.pivotYLeft;
+      const rot = -side * (ang - pecMeta.restAngle);
+      for (let t = 0; t < pecMeta.thickness; t++) {
+        const yLayer = -(pecMeta.anchorZ + t * 0.52 - midLayer) * stepY;
+        const ax = axLocal - halfW + yLayer * stepLocalX;
+        const ay = (pecMeta.anchorY + side * pecMeta.offsetY - baked.minY + baked.pad) - halfH + yLayer * stepLocalY + waveOffY;
+        ctx.save();
+        ctx.translate(ax, ay);
+        ctx.rotate(rot);
+        ctx.scale(1, flare);
+        ctx.drawImage(atlas, srcX, srcY, pecMeta.w, pecMeta.h, -pecMeta.pivotX, -pivY, pecMeta.w, pecMeta.h);
+        ctx.restore();
+      }
+    }
+
+    // 远侧胸鳍先画（在鱼身之后，自然遮挡不穿帮）
+    drawPec2D(farSide);
 
     for (let z = 0; z < L; z++) {
-      if (!layerPresent[z]) continue;
+      const dfItem = dorsalFl ? dorsalFl.byZ[z] : null;
+      if (!layerPresent[z] && !dfItem) continue;
       const srcY = z * atlasStride;
       const baseLayerY = -(z - midLayer) * stepY;
+
+      // 海马高频扇动背鳍（每层按 z 相位延迟做 3 段波浪，根部紧贴背部不脱节）
+      if (dfItem) {
+        const zSpan = Math.max(1, dorsalFl.zMax - dorsalFl.zMin);
+        const zFrac = (z - dorsalFl.zMin) / zSpan;
+        const flWave = Math.sin((f.dorsalFlutterPhase || 0) - zFrac * dorsalFl.waveK) * dorsalFl.waveAmpVox * (f.dorsalFlutterAmp || 1);
+        const segs = 3;
+        const segW = dfItem.w / segs;
+        for (let stIdx = subStamps - 1; stIdx >= 0; stIdx--) {
+          const yLayer = baseLayerY + (stIdx / subStamps) * stepY;
+          const bx = (dfItem.x0 - baked.minX + baked.pad) - halfW + yLayer * stepLocalX;
+          const by = (dfItem.y0 - baked.minY + baked.pad) - halfH + yLayer * stepLocalY;
+          for (let s = 0; s < segs; s++) {
+            const sx = s * segW;
+            const sw = Math.min(dfItem.w - sx, segW + 0.6);
+            // x 越大越靠背根部，x 越小越靠外缘，振幅从根部 0 递增到外缘 1
+            const rimFrac = 1 - (sx + sw * 0.5) / dfItem.w;
+            const dy = flWave * rimFrac * rimFrac;
+            ctx.drawImage(atlas, dfItem.srcX + sx, dfItem.srcY, sw, dfItem.h, bx + sx, by + dy, sw, dfItem.h);
+          }
+        }
+      }
+      if (!layerPresent[z]) continue;
 
       // 水平行波：微带直接从不可变图集画到主画布，坐标与原先「先拼 bendCanvas 再整层贴回」逐像素等价
       if (hasHorizWave && numStrips > 1) {
@@ -859,6 +1127,9 @@
         }
       }
     }
+
+    // 近侧胸鳍后画（位于近侧体表外，清晰划水不穿帮）
+    drawPec2D(nearSide);
 
     ctx.restore();
 
@@ -1359,13 +1630,68 @@
     const layerPresent = baked.layerPresent;
     const tex = glTextureFor(baked);
 
-    // 整条鱼合并为一批：1 次 bufferSubData + 1 次 drawElements
+    const pecMeta = baked.pecMeta;
+    const dorsalFl = baked.dorsalFlutter;
+    const nearSide = cosYaw >= 0 ? 1 : -1;
+    const farSide = -nearSide;
+
+    function pushPecGL(side) {
+      if (!pecMeta) return;
+      const ang = side > 0 ? (f.pectoralRightAngle || 0) : (f.pectoralLeftAngle || 0);
+      const flare = clampNum(side > 0 ? (f.pectoralRightFlare || 0.85) : (f.pectoralLeftFlare || 0.85), 0.25, 1.25);
+      const axLocal = pecMeta.anchorX - baked.minX + baked.pad;
+      const stripIdx = hasHorizWave && numStrips > 1 ? Math.max(0, Math.min(numStrips - 1, Math.floor(axLocal / stripW))) : -1;
+      const waveOffY = stripIdx >= 0 ? stripOffsetsY[stripIdx] : 0;
+      const srcX = side > 0 ? pecMeta.rightX : pecMeta.leftX;
+      const srcY = side > 0 ? pecMeta.rightY : pecMeta.leftY;
+      const pivY = side > 0 ? pecMeta.pivotYRight : pecMeta.pivotYLeft;
+      const rot = -side * (ang - pecMeta.restAngle);
+      const sA = mA, sB = mB, sC = mC, sD = mD, sE = mE, sF = mF;
+      for (let t = 0; t < pecMeta.thickness; t++) {
+        const yLayer = -(pecMeta.anchorZ + t * 0.52 - midLayer) * stepY;
+        const ax = axLocal - halfW + yLayer * stepLocalX;
+        const ay = (pecMeta.anchorY + side * pecMeta.offsetY - baked.minY + baked.pad) - halfH + yLayer * stepLocalY + waveOffY;
+        mA = sA; mB = sB; mC = sC; mD = sD; mE = sE; mF = sF;
+        mTranslate(ax, ay);
+        mRotate(rot);
+        mScale(1, flare);
+        glPushQuad(-pecMeta.pivotX, -pivY, pecMeta.w, pecMeta.h, srcX, srcY, pecMeta.w, pecMeta.h, texW, texH);
+      }
+      mA = sA; mB = sB; mC = sC; mD = sD; mE = sE; mF = sF;
+    }
+
+    // 整条鱼（含远/近侧可活动胸鳍 + 海马高频扇动背鳍 + 全身切片）依然合并为同一批：1 次 bufferSubData + 1 次 drawElements！
     glBeginBatch(tex, alpha, clipY, 1 / texW, 1 / texH);
 
+    // 远侧胸鳍先画（鱼身背面，不穿帮）
+    pushPecGL(farSide);
+
     for (let z = 0; z < L; z++) {
-      if (!layerPresent[z]) continue;
+      const dfItem = dorsalFl ? dorsalFl.byZ[z] : null;
+      if (!layerPresent[z] && !dfItem) continue;
       const srcY = z * atlasStride;
       const baseLayerY = -(z - midLayer) * stepY;
+
+      if (dfItem) {
+        const zSpan = Math.max(1, dorsalFl.zMax - dorsalFl.zMin);
+        const zFrac = (z - dorsalFl.zMin) / zSpan;
+        const flWave = Math.sin((f.dorsalFlutterPhase || 0) - zFrac * dorsalFl.waveK) * dorsalFl.waveAmpVox * (f.dorsalFlutterAmp || 1);
+        const segs = 3;
+        const segW = dfItem.w / segs;
+        for (let stIdx = subStamps - 1; stIdx >= 0; stIdx--) {
+          const yLayer = baseLayerY + (stIdx / subStamps) * stepY;
+          const bx = (dfItem.x0 - baked.minX + baked.pad) - halfW + yLayer * stepLocalX;
+          const by = (dfItem.y0 - baked.minY + baked.pad) - halfH + yLayer * stepLocalY;
+          for (let s = 0; s < segs; s++) {
+            const sx = s * segW;
+            const sw = Math.min(dfItem.w - sx, segW + 0.6);
+            const rimFrac = 1 - (sx + sw * 0.5) / dfItem.w;
+            const dy = flWave * rimFrac * rimFrac;
+            glPushQuad(bx + sx, by + dy, sw, dfItem.h, dfItem.srcX + sx, dfItem.srcY, sw, dfItem.h, texW, texH);
+          }
+        }
+      }
+      if (!layerPresent[z]) continue;
 
       if (hasHorizWave && numStrips > 1) {
         for (let stIdx = subStamps - 1; stIdx >= 0; stIdx--) {
@@ -1405,6 +1731,9 @@
         }
       }
     }
+    // 近侧胸鳍后画（近侧体表外，清晰划水不穿帮）
+    pushPecGL(nearSide);
+
     glFlushBatch();
     return hit;
   }
@@ -1738,9 +2067,26 @@
   window.YuceAquarium.renderer = useGL ? "webgl" : "2d";
   window.YuceAquarium.glStats = glStats;
 
-  const defaultFishCount = window.innerWidth < 640 ? 9 : 12;
+  const isFinShowcase = /(?:^|[?&])showcase=fins(?:&|$)/.test(location.search);
+  const defaultFishCount = isFinShowcase ? 6 : (window.innerWidth < 640 ? 9 : 12);
   rngCount.value = String(defaultFishCount);
   resize();
-  repopulate(defaultFishCount);
+  if (isFinShowcase) {
+    engine.clear();
+    selectedFishId = null;
+    fishCard.classList.remove("open");
+    const showcaseIds = ["lanqijinqiang", "lanqijinqiang", "jiyu", "jiyu", "haima", "haima"];
+    for (const id of showcaseIds) {
+      const sp = SPECIES_BY_ID[id];
+      const st = STACK_BY_ID[id];
+      if (!sp || !st) continue;
+      bakeSpecies(id);
+      engine.addFish(sp, st);
+    }
+    elCount.textContent = engine.fish.length + " 条鱼 · 鱼鳍样例";
+    valCount.textContent = String(engine.fish.length);
+  } else {
+    repopulate(defaultFishCount);
+  }
   requestAnimationFrame(frame);
 })();

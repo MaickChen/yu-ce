@@ -19,6 +19,64 @@
     return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
   }
 
+  function hexToRgba(h) {
+    h = String(h).replace("#", "");
+    const r = parseInt(h.slice(0, 2), 16);
+    const g = parseInt(h.slice(2, 4), 16);
+    const b = parseInt(h.slice(4, 6), 16);
+    const a = h.length >= 8 ? parseInt(h.slice(6, 8), 16) : 255;
+    return [r, g, b, a];
+  }
+
+  function decodeFinVoxels(st) {
+    const fins = st.fins;
+    if (!fins || !fins.palette) return [];
+    const fpal = {};
+    for (const k of Object.keys(fins.palette)) {
+      fpal[k] = fins.palette[k] ? hexToRgba(fins.palette[k]) : null;
+    }
+    const list = [];
+    for (const partName of ["dorsal", "caudal", "anal", "pelvic"]) {
+      const part = fins[partName];
+      if (!part || !Array.isArray(part.layers)) continue;
+      for (const fl of part.layers) {
+        for (let ry = 0; ry < fl.rows.length; ry++) {
+          const rstr = fl.rows[ry];
+          for (let rx = 0; rx < rstr.length; rx++) {
+            const ch = rstr[rx];
+            if (ch === "." || !fpal[ch]) continue;
+            list.push({ x: fl.x0 + rx, y: fl.y0 + ry, z: fl.z, rgba: fpal[ch] });
+          }
+        }
+      }
+    }
+    if (fins.pectoral && Array.isArray(fins.pectoral.grid)) {
+      const p = fins.pectoral;
+      const th = Math.max(1, p.thickness || 1);
+      for (const side of [-1, 1]) {
+        const rot = side * (p.restAngle || 0);
+        const cr = Math.cos(rot), sr = Math.sin(rot);
+        for (let py = 0; py < p.height; py++) {
+          const row = p.grid[py] || "";
+          for (let px = 0; px < p.width; px++) {
+            const ch = row[px];
+            if (!ch || ch === "." || !fpal[ch]) continue;
+            const lx = px - p.pivotX;
+            const ly = (py - p.pivotY) * side;
+            const rx = lx * cr - ly * sr;
+            const ry = lx * sr + ly * cr;
+            const vx = p.anchorX + rx;
+            const vy = p.anchorY + side * p.offsetY + ry;
+            for (let t = 0; t < th; t++) {
+              list.push({ x: vx, y: vy, z: p.anchorZ + t * 0.72, rgba: fpal[ch] });
+            }
+          }
+        }
+      }
+    }
+    return list;
+  }
+
   // ---------- 校验 ----------
   function validate(st) {
     const errs = [];
@@ -65,7 +123,16 @@
         if (z > maxZ) maxZ = z;
       }
     }
-    const out = { W, H, L, vox, colors, minX, maxX, minY, maxY, maxZ };
+    const finVoxels = decodeFinVoxels(st);
+    for (let i = 0; i < finVoxels.length; i++) {
+      const fv = finVoxels[i];
+      if (fv.x < minX) minX = Math.floor(fv.x);
+      if (fv.x > maxX) maxX = Math.ceil(fv.x);
+      if (fv.y < minY) minY = Math.floor(fv.y);
+      if (fv.y > maxY) maxY = Math.ceil(fv.y);
+      if (fv.z > maxZ) maxZ = Math.ceil(fv.z);
+    }
+    const out = { W, H, L, vox, colors, minX, maxX, minY, maxY, maxZ, finVoxels };
     cache.set(st, out);
     return out;
   }
@@ -211,6 +278,46 @@
         }
       }
     }
+
+    // 半透明独立鱼鳍体素（按深度从远到近混合，被鱼身遮挡的部分自动剔除，保持真实半透明质感）
+    if (d.finVoxels && d.finVoxels.length) {
+      const visible = [];
+      for (let i = 0; i < d.finVoxels.length; i++) {
+        const fv = d.finVoxels[i];
+        if (fv.z >= lim) continue;
+        const proj = P(fv.x + 0.5, fv.y + 0.5, fv.z + 0.5);
+        visible.push({ fv, dep: proj[2], px: proj[0], py: proj[1] });
+      }
+      visible.sort((a, b) => a.dep - b.dep);
+      const finDepth = new Float32Array(w * h).fill(-Infinity);
+      for (let i = 0; i < visible.length; i++) {
+        const { fv, dep } = visible[i];
+        const pts = [];
+        for (const dz of [0, 0.9]) for (const dy of [0, 1]) for (const dx of [0, 1]) {
+          pts.push(P(fv.x + dx, fv.y + dy, fv.z + dz));
+        }
+        const hull = convexHull(pts);
+        const ax = hull.map((p) => p[0]), ay = hull.map((p) => p[1]);
+        const col = sil ? [SIL.side[0], SIL.side[1], SIL.side[2], Math.round(fv.rgba[3] * 0.85)] : fv.rgba;
+        const sa = col[3] / 255;
+        fillPoly(ax, ay, hull.length, 0.42, (x, y) => {
+          if (x < 0 || y < 0 || x >= w || y >= h) return;
+          const k = y * w + x;
+          if (dep < depth[k] - 0.35) return;
+          if (dep < finDepth[k] + 0.05) return; // 避免相邻鳍体素重复叠深
+          finDepth[k] = dep;
+          const o = k * 4;
+          const da = rgba[o + 3] / 255;
+          const outA = sa + da * (1 - sa);
+          if (outA <= 0.001) return;
+          rgba[o] = Math.round((col[0] * sa + rgba[o] * da * (1 - sa)) / outA);
+          rgba[o + 1] = Math.round((col[1] * sa + rgba[o + 1] * da * (1 - sa)) / outA);
+          rgba[o + 2] = Math.round((col[2] * sa + rgba[o + 2] * da * (1 - sa)) / outA);
+          rgba[o + 3] = Math.round(outA * 255);
+        });
+      }
+    }
+
     return { w, h, rgba, face };
   }
 
@@ -241,7 +348,7 @@
       const k = (y * w + x) * 4;
       if (!rgba[k + 3]) continue;
       const o = ((y - minY + pad) * ow + (x - minX + pad)) * 4;
-      out[o] = rgba[k]; out[o + 1] = rgba[k + 1]; out[o + 2] = rgba[k + 2]; out[o + 3] = 255;
+      out[o] = rgba[k]; out[o + 1] = rgba[k + 1]; out[o + 2] = rgba[k + 2]; out[o + 3] = rgba[k + 3];
     }
     if (!opts || opts.outline !== false) {
       const src = new Uint8ClampedArray(out);
@@ -254,7 +361,7 @@
           const nx = x + dx, ny = y + dy;
           if (nx < 0 || ny < 0 || nx >= ow || ny >= oh) continue;
           const q = (ny * ow + nx) * 4;
-          if (src[q + 3]) { best = q; br = src[q]; bg = src[q + 1]; bb = src[q + 2]; break; }
+          if (src[q + 3] >= 235) { best = q; br = src[q]; bg = src[q + 1]; bb = src[q + 2]; break; }
         }
         if (best >= 0) {
           if (oc) { out[o] = oc[0]; out[o + 1] = oc[1]; out[o + 2] = oc[2]; }

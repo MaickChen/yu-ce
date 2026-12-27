@@ -654,8 +654,27 @@
         crawlBob: 0,
         buriedRatio: profile.locomotion === LOCOMOTION.GARDEN_EEL ? 0.42 : 0,
         sideSign: this.rng() < 0.5 ? 1 : -1, // 螃蟹横行方向（±90°）
+        finMode:
+          (stack && stack.fins && stack.fins.meta && stack.fins.meta.mode) ||
+          (profile.locomotion === LOCOMOTION.SEAHORSE_UPRIGHT
+            ? "seahorse_dorsal"
+            : profile.locomotion === LOCOMOTION.CETACEAN_FLUKE
+              ? "cetacean_fluke"
+              : profile.locomotion === LOCOMOTION.RAY_FLAP
+                ? "ray_wing"
+                : profile.locomotion === LOCOMOTION.FLATFISH_UNDULATE
+                  ? "flatfish_margin"
+                  : profile.locomotion === LOCOMOTION.RIGID_FIN_FISH
+                    ? "sunfish_oar"
+                    : "standard"),
         pectoralPhase: this.rng() * Math.PI * 2,
         pectoralAmp: 0.45,
+        pectoralLeftAngle: 0,
+        pectoralRightAngle: 0,
+        pectoralLeftFlare: 0.82,
+        pectoralRightFlare: 0.82,
+        dorsalFlutterPhase: this.rng() * Math.PI * 2,
+        dorsalFlutterAmp: profile.locomotion === LOCOMOTION.SEAHORSE_UPRIGHT ? 1.0 : 0.28,
         noiseSeed: this.rng() * 1000,
         targetY: y,
         hopTimer: 0,
@@ -1221,23 +1240,114 @@
           f.wingAmp = p.wingAmp;
         }
 
-        // 胸鳍 / 鳍肢划水
+        // 胸鳍 / 背鳍划水（巡游交替慢划、悬停快扇平衡、冲刺贴身收起、转弯内张外收、海马背鳍高频快扇）
         let pecFreqEff = p.pectoralFreq;
-        let targetPecAmp = 0.45;
-        if (loc === LOCOMOTION.RIGID_PADDLE || loc === LOCOMOTION.SEAHORSE_UPRIGHT || loc === LOCOMOTION.RIGID_FIN_FISH) {
-          targetPecAmp = 0.92;
-        } else if (f.state === STATES.HOVER) {
-          pecFreqEff = p.pectoralFreq * 2.35;
-          targetPecAmp = 0.92;
-        } else if (f.state === STATES.TURN) {
-          pecFreqEff = p.pectoralFreq * 1.45;
-          targetPecAmp = 0.70;
-        } else if (f.state === STATES.BURST || f.state === STATES.GLIDE) {
-          pecFreqEff = p.pectoralFreq * 0.65;
-          targetPecAmp = 0.20;
+        let targetPecAmp = 0.52;
+        let baseFlare = 0.84;
+        let sweepAmp = 0.38;
+        let tuckBias = 0;
+
+        if (f.finMode === "seahorse_dorsal" || loc === LOCOMOTION.SEAHORSE_UPRIGHT) {
+          // 海马靠背鳍高频快扇推进（~14 Hz 视觉扇动），头部耳状胸鳍同步轻扇平衡
+          const dorsalHz = f.state === STATES.HOVER ? 12.0 : 15.5;
+          f.dorsalFlutterPhase = (f.dorsalFlutterPhase + dorsalHz * effDt * Math.PI * 2) % (Math.PI * 400);
+          f.dorsalFlutterAmp = lerp(f.dorsalFlutterAmp, f.state === STATES.HOVER ? 0.88 : 1.0, clamp(effDt * 6.0, 0, 1));
+          pecFreqEff = 8.5;
+          targetPecAmp = 0.90;
+          baseFlare = 0.95;
+          sweepAmp = 0.44;
+        } else if (f.finMode === "cetacean_fluke" || loc === LOCOMOTION.CETACEAN_FLUKE) {
+          // 鲸豚：水平尾鳍由 verticalWavePhase 上下摆动，胸鳍张开作水翼稳定器
+          f.dorsalFlutterPhase = (f.dorsalFlutterPhase + 1.2 * effDt * Math.PI * 2) % (Math.PI * 200);
+          f.dorsalFlutterAmp = 0.1;
+          pecFreqEff = p.pectoralFreq * 0.5;
+          targetPecAmp = 0.25;
+          baseFlare = 0.96;
+          sweepAmp = 0.12;
+        } else if (f.finMode === "sunfish_oar" || loc === LOCOMOTION.RIGID_FIN_FISH) {
+          // 翻车鱼：上下大背臀鳍划水
+          f.dorsalFlutterPhase = (f.dorsalFlutterPhase + 2.4 * effDt * Math.PI * 2) % (Math.PI * 200);
+          f.dorsalFlutterAmp = 0.85;
+          targetPecAmp = 0.88;
+          baseFlare = 0.92;
+          sweepAmp = 0.45;
+        } else {
+          // 标准鱼类：背/臀鳍轻微波浪 + 胸鳍按状态切换
+          const dHz = f.state === STATES.BURST ? 4.2 : f.state === STATES.HOVER ? 2.6 : 1.8;
+          f.dorsalFlutterPhase = (f.dorsalFlutterPhase + dHz * effDt * Math.PI * 2) % (Math.PI * 200);
+          f.dorsalFlutterAmp = lerp(f.dorsalFlutterAmp, f.state === STATES.BURST ? 0.45 : 0.28, clamp(effDt * 4.0, 0, 1));
+
+          if (loc === LOCOMOTION.RIGID_PADDLE) {
+            targetPecAmp = 0.92;
+            baseFlare = 0.96;
+            sweepAmp = 0.52;
+          } else if (f.state === STATES.HOVER) {
+            // 悬停：快扇保持平衡
+            pecFreqEff = p.pectoralFreq * 2.6;
+            targetPecAmp = 0.96;
+            baseFlare = 1.06;
+            sweepAmp = 0.56;
+          } else if (f.state === STATES.BURST) {
+            // 冲刺：贴身收起减阻
+            pecFreqEff = p.pectoralFreq * 0.5;
+            targetPecAmp = 0.12;
+            baseFlare = 0.26;
+            sweepAmp = 0.08;
+            tuckBias = -0.62;
+          } else if (f.state === STATES.GLIDE) {
+            // 滑行：半收轻展
+            pecFreqEff = p.pectoralFreq * 0.65;
+            targetPecAmp = 0.25;
+            baseFlare = 0.58;
+            sweepAmp = 0.16;
+            tuckBias = -0.26;
+          } else if (f.state === STATES.TURN) {
+            pecFreqEff = p.pectoralFreq * 1.45;
+            targetPecAmp = 0.78;
+            baseFlare = 0.92;
+            sweepAmp = 0.36;
+          }
         }
+
         f.pectoralAmp = lerp(f.pectoralAmp, targetPecAmp, clamp(effDt * 5.5, 0, 1));
         f.pectoralPhase = (f.pectoralPhase + pecFreqEff * effDt * Math.PI * 2 * 0.45) % (Math.PI * 200);
+
+        // 左右胸鳍交替划水（相位差 π）+ 转向时内侧胸鳍张开刹车、外侧胸鳍贴身收起
+        const leftStroke = Math.sin(f.pectoralPhase) * sweepAmp;
+        const rightStroke = Math.sin(f.pectoralPhase + Math.PI) * sweepAmp;
+        // yawVel > 0 表示朝 +Y（右舷）转向：右侧(+Y)为内侧张开，左侧(-Y)为外侧收起
+        const turnRatio = clamp(f.yawVel / Math.max(0.45, p.turnRate * 0.85), -1, 1);
+        const turnMag = Math.abs(turnRatio);
+        const rightIsInner = turnRatio > 0;
+
+        let targetLeftAngle = tuckBias + leftStroke;
+        let targetRightAngle = tuckBias + rightStroke;
+        let targetLeftFlare = baseFlare;
+        let targetRightFlare = baseFlare;
+
+        if (turnMag > 0.12 && f.state !== STATES.BURST && f.finMode === "standard") {
+          const innerAngle = 0.48 + 0.12 * Math.sin(f.pectoralPhase);
+          const outerAngle = -0.52;
+          const innerFlare = 1.22;
+          const outerFlare = 0.30;
+          if (rightIsInner) {
+            targetRightAngle = lerp(targetRightAngle, innerAngle, turnMag);
+            targetRightFlare = lerp(targetRightFlare, innerFlare, turnMag);
+            targetLeftAngle = lerp(targetLeftAngle, outerAngle, turnMag);
+            targetLeftFlare = lerp(targetLeftFlare, outerFlare, turnMag);
+          } else {
+            targetLeftAngle = lerp(targetLeftAngle, innerAngle, turnMag);
+            targetLeftFlare = lerp(targetLeftFlare, innerFlare, turnMag);
+            targetRightAngle = lerp(targetRightAngle, outerAngle, turnMag);
+            targetRightFlare = lerp(targetRightFlare, outerFlare, turnMag);
+          }
+        }
+
+        const finLerp = clamp(effDt * 8.0, 0, 1);
+        f.pectoralLeftAngle = lerp(f.pectoralLeftAngle, targetLeftAngle, finLerp);
+        f.pectoralRightAngle = lerp(f.pectoralRightAngle, targetRightAngle, finLerp);
+        f.pectoralLeftFlare = lerp(f.pectoralLeftFlare, targetLeftFlare, finLerp);
+        f.pectoralRightFlare = lerp(f.pectoralRightFlare, targetRightFlare, finLerp);
 
         sc[f.state] = (sc[f.state] || 0) + 1;
       }
@@ -1292,8 +1402,15 @@
           swayAngle: f.swayAngle,
           crawlBob: f.crawlBob,
           buriedRatio: f.buriedRatio,
+          finMode: f.finMode,
           pectoralPhase: f.pectoralPhase,
           pectoralAmp: f.pectoralAmp,
+          pectoralLeftAngle: f.pectoralLeftAngle,
+          pectoralRightAngle: f.pectoralRightAngle,
+          pectoralLeftFlare: f.pectoralLeftFlare,
+          pectoralRightFlare: f.pectoralRightFlare,
+          dorsalFlutterPhase: f.dorsalFlutterPhase,
+          dorsalFlutterAmp: f.dorsalFlutterAmp,
           bodyLenPx: p.bodyLenPx,
           avoidRadius: p.avoidRadius,
           canBend: p.canBend,
