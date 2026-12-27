@@ -675,6 +675,11 @@
         pectoralRightFlare: 0.82,
         dorsalFlutterPhase: this.rng() * Math.PI * 2,
         dorsalFlutterAmp: profile.locomotion === LOCOMOTION.SEAHORSE_UPRIGHT ? 1.0 : 0.28,
+        limbMode: (stack && stack.limbs && stack.limbs.mode) || null,
+        limbPhase: this.rng() * Math.PI * 2,
+        limbJet: 0,
+        frogKickTuck: 0,
+        frogKickExtend: 0,
         noiseSeed: this.rng() * 1000,
         targetY: y,
         hopTimer: 0,
@@ -1349,6 +1354,42 @@
         f.pectoralLeftFlare = lerp(f.pectoralLeftFlare, targetLeftFlare, finLerp);
         f.pectoralRightFlare = lerp(f.pectoralRightFlare, targetRightFlare, finLerp);
 
+        // 关节肢体与柔性触手运动学（螃蟹迈步、青蛙蛙泳蹬腿、章鱼/鱿鱼触手喷水收拢与散开、虾划水与长须摆动）
+        if (f.limbMode) {
+          if (f.limbMode === "crab") {
+            const stepHz = f.speed > 1.5 ? 2.4 + f.speed * 0.08 : 0.45;
+            f.limbPhase = (f.limbPhase + stepHz * effDt * Math.PI * 2) % (Math.PI * 400);
+          } else if (f.limbMode === "frog") {
+            const kickHz = f.state === STATES.BURST ? 2.1 : f.state === STATES.HOVER ? 0.5 : 1.35;
+            f.limbPhase = (f.limbPhase + kickHz * effDt * Math.PI * 2) % (Math.PI * 400);
+            const u = (((f.limbPhase % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2)) / (Math.PI * 2);
+            let tuck = 0, ext = 0;
+            if (u < 0.30) {
+              tuck = Math.sin((u / 0.30) * Math.PI * 0.5);
+              ext = 0;
+            } else if (u < 0.56) {
+              const t = (u - 0.30) / 0.26;
+              tuck = 1 - t;
+              ext = Math.sin(t * Math.PI);
+            } else {
+              tuck = 0;
+              ext = 0.14 * (1 - (u - 0.56) / 0.44);
+            }
+            f.frogKickTuck = tuck;
+            f.frogKickExtend = ext;
+          } else if (f.limbMode === "octopus" || f.limbMode === "squid") {
+            const armHz = f.state === STATES.BURST ? 2.6 : 1.55;
+            f.limbPhase = (f.limbPhase + armHz * effDt * Math.PI * 2) % (Math.PI * 400);
+            const pulseJet = Math.pow(Math.max(0, Math.sin(f.pulsePhase || 0)), 2);
+            const targetJet = f.state === STATES.BURST ? 0.94 : f.state === STATES.HOVER ? 0.06 : clamp(pulseJet * 0.88, 0.08, 0.90);
+            f.limbJet = lerp(f.limbJet, targetJet, clamp(effDt * 6.5, 0, 1));
+          } else if (f.limbMode === "shrimp") {
+            const rowHz = f.state === STATES.BURST ? 4.5 : 2.5 + f.speed * 0.04;
+            f.limbPhase = (f.limbPhase + rowHz * effDt * Math.PI * 2) % (Math.PI * 400);
+            f.limbJet = lerp(f.limbJet, f.state === STATES.BURST ? 1.0 : 0.0, clamp(effDt * 8.0, 0, 1));
+          }
+        }
+
         sc[f.state] = (sc[f.state] || 0) + 1;
       }
 
@@ -1411,6 +1452,11 @@
           pectoralRightFlare: f.pectoralRightFlare,
           dorsalFlutterPhase: f.dorsalFlutterPhase,
           dorsalFlutterAmp: f.dorsalFlutterAmp,
+          limbMode: f.limbMode,
+          limbPhase: f.limbPhase,
+          limbJet: f.limbJet,
+          frogKickTuck: f.frogKickTuck,
+          frogKickExtend: f.frogKickExtend,
           bodyLenPx: p.bodyLenPx,
           avoidRadius: p.avoidRadius,
           canBend: p.canBend,

@@ -74,6 +74,38 @@
         }
       }
     }
+    if (st.limbs && st.limbs.palette && Array.isArray(st.limbs.parts)) {
+      const lpal = {};
+      for (const k of Object.keys(st.limbs.palette)) {
+        lpal[k] = st.limbs.palette[k] ? hexToRgba(st.limbs.palette[k]) : null;
+      }
+      for (const part of st.limbs.parts) {
+        const segs = Array.isArray(part.segments) && part.segments.length ? part.segments : [part];
+        const th = Math.max(1, part.thickness || 2);
+        const ca = Math.cos(part.restAngle || 0), sa = Math.sin(part.restAngle || 0);
+        let curOx = part.anchorX, curOy = part.anchorY;
+        for (let si = 0; si < segs.length; si++) {
+          const sg = segs[si];
+          for (let py = 0; py < sg.height; py++) {
+            const row = sg.grid[py] || "";
+            for (let px = 0; px < sg.width; px++) {
+              const ch = row[px];
+              if (!ch || ch === "." || !lpal[ch]) continue;
+              const lx = px - sg.pivotX, ly = py - sg.pivotY;
+              const vx = curOx + lx * ca - ly * sa;
+              const vy = curOy + lx * sa + ly * ca;
+              for (let t = 0; t < th; t++) {
+                list.push({ x: vx, y: vy, z: part.anchorZ + t * 0.55, rgba: lpal[ch] });
+              }
+            }
+          }
+          const dx = (sg.tipX != null ? sg.tipX : sg.width - 1) - sg.pivotX;
+          const dy = (sg.tipY != null ? sg.tipY : sg.pivotY) - sg.pivotY;
+          curOx += dx * ca - dy * sa;
+          curOy += dx * sa + dy * ca;
+        }
+      }
+    }
     return list;
   }
 

@@ -391,6 +391,70 @@
       }
     }
 
+    // 烘焙关节肢体与柔性触手子图（st.limbs）到同一张静态 atlas，保证每只依然只需 1 次 WebGL Draw Call！
+    const limbData = st.limbs && Array.isArray(st.limbs.parts) && st.limbs.parts.length ? st.limbs : null;
+    const limbPal = limbData && limbData.palette ? Object.create(null) : null;
+    let limbMeta = null;
+    if (limbData && limbPal) {
+      for (const k of Object.keys(limbData.palette)) {
+        limbPal[k] = limbData.palette[k] ? hexToRgba(limbData.palette[k]) : null;
+      }
+      const bakedParts = [];
+      let curY = L * atlasStride + extraH + 2;
+      let curX = 1;
+      let rowMaxH = 0;
+      const maxPackW = Math.max(atlasW, 128);
+      for (const part of limbData.parts) {
+        const segsSrc = Array.isArray(part.segments) && part.segments.length
+          ? part.segments
+          : [{ width: part.width, height: part.height, pivotX: part.pivotX, pivotY: part.pivotY, tipX: part.width - 1, tipY: part.pivotY, bendAmp: 0, phaseLag: 0, grid: part.grid }];
+        const bakedSegs = [];
+        for (const sg of segsSrc) {
+          const sw = sg.width + 2, sh = sg.height + 2;
+          if (curX + sw + 2 > maxPackW && curX > 1) {
+            curY += rowMaxH + 3;
+            curX = 1;
+            rowMaxH = 0;
+          }
+          atlasW = Math.max(atlasW, curX + sw + 2);
+          bakedSegs.push({
+            srcX: curX, srcY: curY, w: sw, h: sh,
+            pivotX: sg.pivotX + 1, pivotY: sg.pivotY + 1,
+            tipX: (sg.tipX != null ? sg.tipX : sg.width - 1) + 1,
+            tipY: (sg.tipY != null ? sg.tipY : sg.pivotY) + 1,
+            bendAmp: sg.bendAmp || 0,
+            phaseLag: sg.phaseLag || 0,
+            raw: sg,
+          });
+          curX += sw + 3;
+          if (sh > rowMaxH) rowMaxH = sh;
+        }
+        bakedParts.push({
+          kind: part.kind,
+          side: part.side || 0,
+          group: part.group || 0,
+          anchorX: part.anchorX,
+          anchorY: part.anchorY,
+          anchorZ: part.anchorZ,
+          zIdx: Math.max(0, Math.min(L - 1, Math.round(part.anchorZ))),
+          restAngle: part.restAngle || 0,
+          jetAngle: part.jetAngle != null ? part.jetAngle : (part.restAngle || 0),
+          sweepAmp: part.sweepAmp || 0.25,
+          extendAmp: part.extendAmp || 0,
+          phaseOffset: part.phaseOffset || 0,
+          thickness: Math.max(1, part.thickness || 2),
+          segments: bakedSegs,
+        });
+      }
+      extraH = (curY + rowMaxH + 4) - L * atlasStride;
+      const byZ = Object.create(null);
+      for (const bp of bakedParts) {
+        if (!byZ[bp.zIdx]) byZ[bp.zIdx] = [];
+        byZ[bp.zIdx].push(bp);
+      }
+      limbMeta = { mode: limbData.mode, parts: bakedParts, byZ };
+    }
+
     const atlas = document.createElement("canvas");
     atlas.width = atlasW;
     atlas.height = Math.max(1, L * atlasStride + extraH);
@@ -451,6 +515,56 @@
       }
     }
 
+    // 将每个关节肢体片段像素 + 1px 同色系深色描边写入图集底部
+    if (limbMeta && limbPal) {
+      const dirs4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+      for (const bp of limbMeta.parts) {
+        for (const bs of bp.segments) {
+          const sg = bs.raw;
+          const sw = bs.w, sh = bs.h;
+          const img = actx.createImageData(sw, sh);
+          const d = img.data;
+          const filled = new Uint8Array(sw * sh);
+          for (let y = 0; y < sg.height; y++) {
+            const row = sg.grid[y] || "";
+            for (let x = 0; x < sg.width; x++) {
+              const ch = row[x];
+              if (!ch || ch === "." || !limbPal[ch]) continue;
+              const rgba = limbPal[ch];
+              const ox = x + 1, oy = y + 1;
+              filled[oy * sw + ox] = 1;
+              const o = (oy * sw + ox) * 4;
+              d[o] = rgba[0]; d[o + 1] = rgba[1]; d[o + 2] = rgba[2]; d[o + 3] = rgba[3];
+            }
+          }
+          // 1px 同色系深色轮廓描边（与本体像素风一致）
+          for (let oy = 0; oy < sh; oy++) {
+            for (let ox = 0; ox < sw; ox++) {
+              if (filled[oy * sw + ox]) continue;
+              let nr = 0, ng = 0, nb = 0, cnt = 0;
+              for (let k = 0; k < 4; k++) {
+                const nx = ox + dirs4[k][0], ny = oy + dirs4[k][1];
+                if (nx < 0 || ny < 0 || nx >= sw || ny >= sh) continue;
+                if (filled[ny * sw + nx]) {
+                  const no = (ny * sw + nx) * 4;
+                  nr += d[no]; ng += d[no + 1]; nb += d[no + 2]; cnt++;
+                }
+              }
+              if (cnt > 0) {
+                const o = (oy * sw + ox) * 4;
+                d[o] = Math.round((nr / cnt) * 0.36);
+                d[o + 1] = Math.round((ng / cnt) * 0.36);
+                d[o + 2] = Math.round((nb / cnt) * 0.36);
+                d[o + 3] = 255;
+              }
+            }
+          }
+          actx.putImageData(img, bs.srcX, bs.srcY);
+          delete bs.raw;
+        }
+      }
+    }
+
     const vertSpan = L * layerStep;
     const maxSpan = Math.max(extX, vertSpan, 30);
     const out = {
@@ -471,6 +585,7 @@
       layerPresent,
       pecMeta,
       dorsalFlutter,
+      limbMeta,
     };
     bakedCache.set(speciesId, out);
     return out;
@@ -852,6 +967,58 @@
     return v < lo ? lo : v > hi ? hi : v;
   }
 
+  function evalLimbPose(mode, part, f) {
+    const ph = f.limbPhase || 0;
+    const jet = f.limbJet || 0;
+    let baseAngle = part.restAngle;
+    let seg2Bend = 0;
+    let scaleX = 1;
+
+    if (mode === "crab") {
+      if (part.kind === "leg") {
+        const sign = part.group === 0 ? 1 : -1;
+        const w = Math.sin(ph + part.phaseOffset) * sign;
+        baseAngle = part.restAngle + w * part.sweepAmp;
+        seg2Bend = Math.cos(ph + part.phaseOffset) * sign * (part.segments[1] ? part.segments[1].bendAmp : 0.2);
+      } else if (part.kind === "claw") {
+        baseAngle = part.restAngle + Math.sin(ph * 0.35 + part.phaseOffset) * part.sweepAmp;
+        seg2Bend = -part.side * (0.18 + 0.22 * Math.sin(ph * 0.5 + part.phaseOffset));
+      }
+    } else if (mode === "frog") {
+      const tuck = f.frogKickTuck || 0;
+      const ext = f.frogKickExtend || 0;
+      if (part.kind === "hindleg") {
+        // 收腿向前弯曲膝盖 -> 猛蹬向后伸直 -> 滑行流线
+        baseAngle = part.restAngle - part.side * tuck * 0.95 + part.side * ext * 0.42;
+        seg2Bend = part.side * (tuck * 1.45 - ext * 0.12);
+        scaleX = 1 - tuck * 0.16 + ext * (part.extendAmp || 0.14);
+      } else if (part.kind === "foreleg") {
+        baseAngle = part.restAngle + part.side * (tuck * 0.45 - ext * 0.35);
+        seg2Bend = -part.side * (0.25 + tuck * 0.35);
+      }
+    } else if (mode === "octopus" || mode === "squid") {
+      const spreadAngle = part.restAngle + (part.jetAngle - part.restAngle) * jet;
+      const waveScale = 1 - jet * 0.58;
+      baseAngle = spreadAngle + Math.sin(ph + part.phaseOffset) * part.sweepAmp * waveScale;
+      const bAmp = part.segments[1] ? part.segments[1].bendAmp : 0.45;
+      const lag = part.segments[1] ? part.segments[1].phaseLag : 1.0;
+      seg2Bend = Math.sin(ph + part.phaseOffset - lag) * bAmp * (1 - jet * 0.42);
+      scaleX = 1 + jet * (part.extendAmp || 0.06);
+    } else if (mode === "shrimp") {
+      if (part.kind === "leg") {
+        // 从前到后错相位的波浪划水，倒退弹射时向后贴身收起
+        const row = Math.sin(ph - part.group * 0.85 + part.phaseOffset);
+        baseAngle = part.restAngle + row * part.sweepAmp * (1 - jet * 0.75) + part.side * jet * 0.55;
+      } else if (part.kind === "antenna") {
+        const sway = Math.sin(ph * 0.42 + part.phaseOffset);
+        baseAngle = part.restAngle + sway * part.sweepAmp + (f.turnBend || 0) * 0.25;
+        const bAmp = part.segments[1] ? part.segments[1].bendAmp : 0.4;
+        seg2Bend = Math.sin(ph * 0.42 + part.phaseOffset - 1.0) * bAmp + (f.turnBend || 0) * 0.22;
+      }
+    }
+    return { baseAngle, seg2Bend, scaleX };
+  }
+
   function drawStackedFish(f, isSelected) {
     const baked = bakeSpecies(f.speciesId);
     if (!baked) return null;
@@ -1057,6 +1224,37 @@
       }
     }
 
+    const limbMeta2D = baked.limbMeta;
+    function drawLimbs2DAtZ(z, wantNear) {
+      if (!limbMeta2D || !limbMeta2D.byZ[z]) return;
+      const plist = limbMeta2D.byZ[z];
+      for (let i = 0; i < plist.length; i++) {
+        const p = plist[i];
+        const isNear = p.side === 0 ? true : (p.side * nearSide > 0);
+        if (isNear !== wantNear) continue;
+        const pose = evalLimbPose(limbMeta2D.mode, p, f);
+        const axLocal = p.anchorX - baked.minX + baked.pad;
+        const ayLocal = p.anchorY - baked.minY + baked.pad;
+        for (let t = 0; t < p.thickness; t++) {
+          const yLayer = -(p.anchorZ + t * 0.55 - midLayer) * stepY;
+          const ax = axLocal - halfW + yLayer * stepLocalX;
+          const ay = ayLocal - halfH + yLayer * stepLocalY;
+          ctx.save();
+          ctx.translate(ax, ay);
+          ctx.rotate(pose.baseAngle);
+          ctx.scale(pose.scaleX, 1);
+          const s0 = p.segments[0];
+          ctx.drawImage(atlas, s0.srcX, s0.srcY, s0.w, s0.h, -s0.pivotX, -s0.pivotY, s0.w, s0.h);
+          if (p.segments.length > 1) {
+            const s1 = p.segments[1];
+            ctx.translate(s0.tipX - s0.pivotX, s0.tipY - s0.pivotY);
+            ctx.rotate(pose.seg2Bend);
+            ctx.drawImage(atlas, s1.srcX, s1.srcY, s1.w, s1.h, -s1.pivotX, -s1.pivotY, s1.w, s1.h);
+          }
+          ctx.restore();
+        }
+      }
+    }
     const pecZ2D = pecMeta ? Math.max(0, Math.min(L - 1, Math.round(pecMeta.anchorZ))) : -1;
     let pecFarDrawn2D = false;
     let pecNearDrawn2D = false;
@@ -1066,6 +1264,7 @@
         drawPec2D(farSide);
         pecFarDrawn2D = true;
       }
+      drawLimbs2DAtZ(z, false);
       const dfItem = dorsalFl ? dorsalFl.byZ[z] : null;
       if (!layerPresent[z] && !dfItem) continue;
       const srcY = z * atlasStride;
@@ -1110,6 +1309,7 @@
           drawPec2D(nearSide);
           pecNearDrawn2D = true;
         }
+        drawLimbs2DAtZ(z, true);
         continue;
       }
 
@@ -1140,6 +1340,7 @@
         drawPec2D(nearSide);
         pecNearDrawn2D = true;
       }
+      drawLimbs2DAtZ(z, true);
     }
     if (pecZ2D >= 0 && !pecNearDrawn2D) drawPec2D(nearSide);
 
@@ -1676,6 +1877,38 @@
     // 整条鱼（含远/近侧可活动胸鳍 + 海马高频扇动背鳍 + 全身切片）依然合并为同一批：1 次 bufferSubData + 1 次 drawElements！
     glBeginBatch(tex, alpha, clipY, 1 / texW, 1 / texH);
 
+    const limbMetaGL = baked.limbMeta;
+    function pushLimbsGLAtZ(z, wantNear) {
+      if (!limbMetaGL || !limbMetaGL.byZ[z]) return;
+      const plist = limbMetaGL.byZ[z];
+      const sA = mA, sB = mB, sC = mC, sD = mD, sE = mE, sF = mF;
+      for (let i = 0; i < plist.length; i++) {
+        const p = plist[i];
+        const isNear = p.side === 0 ? true : (p.side * nearSide > 0);
+        if (isNear !== wantNear) continue;
+        const pose = evalLimbPose(limbMetaGL.mode, p, f);
+        const axLocal = p.anchorX - baked.minX + baked.pad;
+        const ayLocal = p.anchorY - baked.minY + baked.pad;
+        for (let t = 0; t < p.thickness; t++) {
+          const yLayer = -(p.anchorZ + t * 0.55 - midLayer) * stepY;
+          const ax = axLocal - halfW + yLayer * stepLocalX;
+          const ay = ayLocal - halfH + yLayer * stepLocalY;
+          mA = sA; mB = sB; mC = sC; mD = sD; mE = sE; mF = sF;
+          mTranslate(ax, ay);
+          mRotate(pose.baseAngle);
+          mScale(pose.scaleX, 1);
+          const s0 = p.segments[0];
+          glPushQuad(-s0.pivotX, -s0.pivotY, s0.w, s0.h, s0.srcX, s0.srcY, s0.w, s0.h, texW, texH);
+          if (p.segments.length > 1) {
+            const s1 = p.segments[1];
+            mTranslate(s0.tipX - s0.pivotX, s0.tipY - s0.pivotY);
+            mRotate(pose.seg2Bend);
+            glPushQuad(-s1.pivotX, -s1.pivotY, s1.w, s1.h, s1.srcX, s1.srcY, s1.w, s1.h, texW, texH);
+          }
+        }
+      }
+      mA = sA; mB = sB; mC = sC; mD = sD; mE = sE; mF = sF;
+    }
     const pecZGL = pecMeta ? Math.max(0, Math.min(L - 1, Math.round(pecMeta.anchorZ))) : -1;
     let pecFarDrawnGL = false;
     let pecNearDrawnGL = false;
@@ -1685,6 +1918,7 @@
         pushPecGL(farSide);
         pecFarDrawnGL = true;
       }
+      pushLimbsGLAtZ(z, false);
       const dfItem = dorsalFl ? dorsalFl.byZ[z] : null;
       if (!layerPresent[z] && !dfItem) continue;
       const srcY = z * atlasStride;
@@ -1726,6 +1960,7 @@
           pushPecGL(nearSide);
           pecNearDrawnGL = true;
         }
+        pushLimbsGLAtZ(z, true);
         continue;
       }
 
@@ -1756,6 +1991,7 @@
         pushPecGL(nearSide);
         pecNearDrawnGL = true;
       }
+      pushLimbsGLAtZ(z, true);
     }
     if (pecZGL >= 0 && !pecNearDrawnGL) pushPecGL(nearSide);
 
@@ -2093,10 +2329,25 @@
   window.YuceAquarium.glStats = glStats;
 
   const isFinShowcase = /(?:^|[?&])showcase=fins(?:&|$)/.test(location.search);
-  const defaultFishCount = isFinShowcase ? 6 : (window.innerWidth < 640 ? 9 : 12);
+  const isLimbShowcase = /(?:^|[?&])showcase=limbs(?:&|$)/.test(location.search);
+  const defaultFishCount = isLimbShowcase ? 5 : isFinShowcase ? 6 : (window.innerWidth < 640 ? 9 : 12);
   rngCount.value = String(defaultFishCount);
   resize();
-  if (isFinShowcase) {
+  if (isLimbShowcase) {
+    engine.clear();
+    selectedFishId = null;
+    fishCard.classList.remove("open");
+    const showcaseIds = ["dazhaxie", "qingwa", "zhenshao", "youyu", "duixia"];
+    for (const id of showcaseIds) {
+      const sp = SPECIES_BY_ID[id];
+      const st = STACK_BY_ID[id];
+      if (!sp || !st) continue;
+      bakeSpecies(id);
+      engine.addFish(sp, st);
+    }
+    elCount.textContent = engine.fish.length + " 只 · 肢体样例";
+    valCount.textContent = String(engine.fish.length);
+  } else if (isFinShowcase) {
     engine.clear();
     selectedFishId = null;
     fishCard.classList.remove("open");
