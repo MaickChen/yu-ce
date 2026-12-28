@@ -1324,12 +1324,23 @@
     const halfW = cw * 0.5;
     const halfH = ch * 0.5;
 
-    const loc = f.locomotion;
-    const hasHorizWave = f.canBend && loc !== EngineMod.LOCOMOTION.RIGID_FIN_FISH && Math.abs(f.waveAmp) > 0.01;
+    const loc = f.locomotion || (f.profile && f.profile.locomotion);
+    const canBend = f.canBend != null ? f.canBend : !!(f.profile && f.profile.canBend);
+    const hasHorizWave = canBend && loc !== EngineMod.LOCOMOTION.RIGID_FIN_FISH && Math.abs(f.waveAmp) > 0.01;
     const hasVertWave = Math.abs(f.verticalWaveAmp || 0) > 0.02;
     const hasWingFlap = Math.abs(f.wingAmp || 0) > 0.05;
     const isGardenEel = loc === EngineMod.LOCOMOTION.GARDEN_EEL;
     const isSessile = loc === EngineMod.LOCOMOTION.SESSILE_SWAY;
+    // 细长贴底爬行者：虾/龙虾/虾蛄 + 海参/沙蚕/螠 —— 侧视保持长轴近水平，避免 f.yaw 直旋竖立
+    // 不覆盖海马/花园鳗/水母等本应竖立或漂浮的物种
+    const isFlatCrawl = loc === EngineMod.LOCOMOTION.SHRIMP_CRAWL_DART
+      || f.speciesId === "fangcishen"
+      || f.speciesId === "shacan"
+      || f.speciesId === "haichang";
+    const crawlLean = isFlatCrawl ? Math.max(-0.28, Math.min(0.28, Math.sin(f.yaw) * 0.28)) : 0;
+    const drawYaw = isFlatCrawl
+      ? ((Math.cos(f.yaw) >= 0 ? 0 : Math.PI) + (Math.cos(f.yaw) >= 0 ? crawlLean : -crawlLean))
+      : f.yaw;
 
     // 10..12 条连续微带 + 1.55 体素重叠 + 相邻位移差 <= 0.62 体素：数学上绝不断尾、绝不碎块，且保持极速！
     let numStrips = 1;
@@ -1385,9 +1396,9 @@
       }
     }
 
-    const screenTilt = -f.pitch * Math.cos(f.yaw);
-    const projW = (Math.abs(Math.cos(f.yaw)) * baked.extX + Math.abs(Math.sin(f.yaw)) * baked.extY) * pxScale * pulseX;
-    const projH = (baked.vertSpan * COS_P + (Math.abs(Math.sin(f.yaw)) * baked.extX + Math.abs(Math.cos(f.yaw)) * baked.extY) * SIN_P) * pxScale * pulseY;
+    const screenTilt = -f.pitch * Math.cos(drawYaw);
+    const projW = (Math.abs(Math.cos(drawYaw)) * baked.extX + Math.abs(Math.sin(drawYaw)) * baked.extY) * pxScale * pulseX;
+    const projH = (baked.vertSpan * COS_P + (Math.abs(Math.sin(drawYaw)) * baked.extX + Math.abs(Math.cos(drawYaw)) * baked.extY) * SIN_P) * pxScale * pulseY;
 
     const hoverBob = (!f.isBottomLocked && f.state === EngineMod.STATES.HOVER && !isGardenEel && !isSessile)
       ? Math.sin(f.pectoralPhase * 0.6) * 1.6
@@ -1442,8 +1453,8 @@
     }
 
     const midLayer = (L - 1) * 0.5;
-    const cosYaw = Math.cos(f.yaw);
-    const sinYaw = Math.sin(f.yaw);
+    const cosYaw = Math.cos(drawYaw);
+    const sinYaw = Math.sin(drawYaw);
     const invScreenY = 1 / (pxScale * pulseX * SIN_P);
     const stepLocalX = invScreenY * sinYaw;
     const stepLocalY = invScreenY * cosYaw;
@@ -1469,7 +1480,7 @@
 
     // 每条鱼仅做 1 次矩阵变换，用精确逆投影映射层高 yLayer，消除逐层 save/restore 开销
     ctx.scale(1, SIN_P);
-    ctx.rotate(f.yaw);
+    ctx.rotate(drawYaw);
     ctx.scale(pxScale * pulseX, pxScale * pulseX);
 
     const atlas = baked.atlas;
@@ -1986,12 +1997,23 @@
     const halfW = cw * 0.5;
     const halfH = ch * 0.5;
 
-    const loc = f.locomotion;
-    const hasHorizWave = f.canBend && loc !== EngineMod.LOCOMOTION.RIGID_FIN_FISH && Math.abs(f.waveAmp) > 0.01;
+    const loc = f.locomotion || (f.profile && f.profile.locomotion);
+    const canBend = f.canBend != null ? f.canBend : !!(f.profile && f.profile.canBend);
+    const hasHorizWave = canBend && loc !== EngineMod.LOCOMOTION.RIGID_FIN_FISH && Math.abs(f.waveAmp) > 0.01;
     const hasVertWave = Math.abs(f.verticalWaveAmp || 0) > 0.02;
     const hasWingFlap = Math.abs(f.wingAmp || 0) > 0.05;
     const isGardenEel = loc === EngineMod.LOCOMOTION.GARDEN_EEL;
     const isSessile = loc === EngineMod.LOCOMOTION.SESSILE_SWAY;
+    // 细长贴底爬行者：虾/龙虾/虾蛄 + 海参/沙蚕/螠 —— 侧视保持长轴近水平，避免 f.yaw 直旋竖立
+    // 不覆盖海马/花园鳗/水母等本应竖立或漂浮的物种
+    const isFlatCrawl = loc === EngineMod.LOCOMOTION.SHRIMP_CRAWL_DART
+      || f.speciesId === "fangcishen"
+      || f.speciesId === "shacan"
+      || f.speciesId === "haichang";
+    const crawlLean = isFlatCrawl ? Math.max(-0.28, Math.min(0.28, Math.sin(f.yaw) * 0.28)) : 0;
+    const drawYaw = isFlatCrawl
+      ? ((Math.cos(f.yaw) >= 0 ? 0 : Math.PI) + (Math.cos(f.yaw) >= 0 ? crawlLean : -crawlLean))
+      : f.yaw;
 
     let numStrips = 1;
     if (hasHorizWave) {
@@ -2046,9 +2068,9 @@
       }
     }
 
-    const screenTilt = -f.pitch * Math.cos(f.yaw);
-    const projW = (Math.abs(Math.cos(f.yaw)) * baked.extX + Math.abs(Math.sin(f.yaw)) * baked.extY) * pxScale * pulseX;
-    const projH = (baked.vertSpan * COS_P + (Math.abs(Math.sin(f.yaw)) * baked.extX + Math.abs(Math.cos(f.yaw)) * baked.extY) * SIN_P) * pxScale * pulseY;
+    const screenTilt = -f.pitch * Math.cos(drawYaw);
+    const projW = (Math.abs(Math.cos(drawYaw)) * baked.extX + Math.abs(Math.sin(drawYaw)) * baked.extY) * pxScale * pulseX;
+    const projH = (baked.vertSpan * COS_P + (Math.abs(Math.sin(drawYaw)) * baked.extX + Math.abs(Math.cos(drawYaw)) * baked.extY) * SIN_P) * pxScale * pulseY;
 
     const hoverBob = (!f.isBottomLocked && f.state === EngineMod.STATES.HOVER && !isGardenEel && !isSessile)
       ? Math.sin(f.pectoralPhase * 0.6) * 1.6
@@ -2105,8 +2127,8 @@
     const alpha = zNorm < 0.35 ? 0.85 + (zNorm / 0.35) * 0.15 : 1;
 
     const midLayer = (L - 1) * 0.5;
-    const cosYaw = Math.cos(f.yaw);
-    const sinYaw = Math.sin(f.yaw);
+    const cosYaw = Math.cos(drawYaw);
+    const sinYaw = Math.sin(drawYaw);
     const invScreenY = 1 / (pxScale * pulseX * SIN_P);
     const stepLocalX = invScreenY * sinYaw;
     const stepLocalY = invScreenY * cosYaw;
@@ -2131,7 +2153,7 @@
     }
 
     mScale(1, SIN_P);
-    mRotate(f.yaw);
+    mRotate(drawYaw);
     mScale(pxScale * pulseX, pxScale * pulseX);
 
     const atlas = baked.atlas;

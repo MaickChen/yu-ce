@@ -1505,8 +1505,13 @@
     "waterLayer": "bottom"
   },
   "lanhaiyan": {
-    "locomotion": "BENTHIC_CRAWL",
-    "waterLayer": "bottom"
+    "locomotion": "OTTER_SURFACE",
+    "minYFrac": 0.08,
+    "maxYFrac": 0.2,
+    "baseSpeed": 10,
+    "burstMult": 1.2,
+    "waveAmp": 0,
+    "verticalWaveAmp": 0
   },
   "haizhe": {
     "locomotion": "JELLYFISH_PULSE",
@@ -1810,15 +1815,24 @@
   },
   "jiazhouhaishi": {
     "locomotion": "PINNIPED_SWIM",
-    "waterLayer": "top"
+    "waterLayer": "top",
+    "verticalWaveAmp": 0.12,
+    "waveAmp": 0,
+    "pectoralFreq": 2.8
   },
   "beihaishi": {
     "locomotion": "PINNIPED_SWIM",
-    "waterLayer": "top"
+    "waterLayer": "top",
+    "verticalWaveAmp": 0.12,
+    "waveAmp": 0,
+    "pectoralFreq": 2.8
   },
   "haigou": {
     "locomotion": "PINNIPED_SWIM",
-    "waterLayer": "top"
+    "waterLayer": "top",
+    "verticalWaveAmp": 0.12,
+    "waveAmp": 0,
+    "pectoralFreq": 2.8
   },
   "haita": {
     "locomotion": "OTTER_SURFACE",
