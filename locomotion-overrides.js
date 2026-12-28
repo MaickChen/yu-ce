@@ -343,7 +343,13 @@
   },
   "shuizhi": {
     "locomotion": "EEL_ANGUILIFORM",
-    "waterLayer": "bottom"
+    "waterLayer": "bottom",
+    "baseSpeed": 14,
+    "minYFrac": 0.865,
+    "maxYFrac": 0.905,
+    "waveAmp": 3.4,
+    "isBottomLocked": false,
+    "burstMult": 1.25
   },
   "chanchu": {
     "locomotion": "RIGID_PADDLE",
@@ -354,7 +360,12 @@
   },
   "rongyuan": {
     "locomotion": "EEL_ANGUILIFORM",
-    "waterLayer": "bottom"
+    "waterLayer": "bottom",
+    "baseSpeed": 12,
+    "minYFrac": 0.865,
+    "maxYFrac": 0.905,
+    "waveAmp": 3.4,
+    "burstMult": 1.25
   },
   "luyu": {
     "locomotion": "FISH_CARANGIFORM",
@@ -386,7 +397,8 @@
   },
   "daiyu": {
     "locomotion": "EEL_ANGUILIFORM",
-    "waterLayer": "mid"
+    "waterLayer": "mid",
+    "preferredPitch": -0.7
   },
   "dahuangyu": {
     "locomotion": "FISH_CARANGIFORM",
@@ -821,7 +833,10 @@
   },
   "wolaiyanlu": {
     "locomotion": "FISH_CARANGIFORM",
-    "waterLayer": "bottom"
+    "waterLayer": "mid",
+    "minYFrac": 0.55,
+    "maxYFrac": 0.75,
+    "baseSpeed": 38
   },
   "meiguohuanglu": {
     "locomotion": "FISH_CARANGIFORM",
@@ -1693,7 +1708,10 @@
   },
   "zhousaisha": {
     "locomotion": "EEL_ANGUILIFORM",
-    "waterLayer": "mid"
+    "waterLayer": "mid",
+    "baseSpeed": 26,
+    "burstMult": 1.4,
+    "waveFreq": 3.2
   },
   "dawangjuzuchong": {
     "locomotion": "BENTHIC_CRAWL",
@@ -1795,23 +1813,43 @@
   },
   "haixiang": {
     "locomotion": "PINNIPED_SWIM",
-    "waterLayer": "top"
+    "waterLayer": "top",
+    "waveAmp": 0.62,
+    "verticalWaveAmp": 0.1,
+    "waveFreq": 3.2,
+    "pectoralFreq": 2.4
   },
   "ganghaibao": {
     "locomotion": "PINNIPED_SWIM",
-    "waterLayer": "top"
+    "waterLayer": "top",
+    "waveAmp": 0.68,
+    "verticalWaveAmp": 0.1,
+    "waveFreq": 3.5,
+    "pectoralFreq": 2.6
   },
   "shuqinghaibao": {
     "locomotion": "PINNIPED_SWIM",
-    "waterLayer": "top"
+    "waterLayer": "top",
+    "waveAmp": 0.7,
+    "verticalWaveAmp": 0.1,
+    "waveFreq": 3.6,
+    "pectoralFreq": 2.6
   },
   "xianghaibao": {
     "locomotion": "PINNIPED_SWIM",
-    "waterLayer": "top"
+    "waterLayer": "top",
+    "waveAmp": 0.58,
+    "verticalWaveAmp": 0.12,
+    "waveFreq": 3,
+    "pectoralFreq": 2.2
   },
   "baohaibao": {
     "locomotion": "PINNIPED_SWIM",
-    "waterLayer": "top"
+    "waterLayer": "top",
+    "waveAmp": 0.72,
+    "verticalWaveAmp": 0.1,
+    "waveFreq": 3.6,
+    "pectoralFreq": 2.8
   },
   "jiazhouhaishi": {
     "locomotion": "PINNIPED_SWIM",
@@ -1912,6 +1950,27 @@
     "waterLayer": "mid",
     "baseSpeed": 24,
     "burstMult": 1.35
+  },
+  "dafandiao": {
+    "locomotion": "FISH_CARANGIFORM",
+    "waterLayer": "mid",
+    "turnRate": 3.6,
+    "schoolAffinity": 0.15,
+    "baseSpeed": 38
+  },
+  "touhongxiaochou": {
+    "locomotion": "FISH_CARANGIFORM",
+    "waterLayer": "mid",
+    "turnRate": 3.6,
+    "schoolAffinity": 0.2,
+    "baseSpeed": 36
+  },
+  "yinjiao": {
+    "locomotion": "FISH_CARANGIFORM",
+    "waterLayer": "mid",
+    "baseSpeed": 28,
+    "burstMult": 1.35,
+    "waveFreq": 3
   }
 };
   root.YUCE_LOCOMOTION_OVERRIDES = OVERRIDES;

@@ -1359,12 +1359,16 @@
       const isEel = loc === EngineMod.LOCOMOTION.EEL_ANGUILIFORM;
       const isFast = loc === EngineMod.LOCOMOTION.FISH_FAST_CRUISE;
       const isRigidFin = loc === EngineMod.LOCOMOTION.RIGID_FIN_FISH;
-      const maxWaveVox = isEel ? 4.8 : isFast ? 3.0 : isRigidFin ? 1.1 : 3.8;
-      const maxTurnVox = isEel ? 4.2 : isFast ? 3.2 : isRigidFin ? 1.2 : 3.8;
-      const waveAmpVox = clampNum(f.waveAmp * (isEel ? 3.2 : 2.9), -maxWaveVox, maxWaveVox);
+      // 高 waveAmp 鳗形（水蛭/蝾螈）略抬可见波幅上限，常规鳗鱼保持原钳制
+      const eelWaveBoost = isEel && f.waveAmp > 2.2;
+      const maxWaveVox = isEel ? (eelWaveBoost ? 7.0 : 4.8) : isFast ? 3.0 : isRigidFin ? 1.1 : 3.8;
+      const maxTurnVox = isEel ? (eelWaveBoost ? 5.5 : 4.2) : isFast ? 3.2 : isRigidFin ? 1.2 : 3.8;
+      const waveMul = isEel ? (eelWaveBoost ? 3.6 : 3.2) : 2.9;
+      const waveAmpVox = clampNum(f.waveAmp * waveMul, -maxWaveVox, maxWaveVox);
       const turnBendVox = clampNum(f.turnBend * 3.1, -maxTurnVox, maxTurnVox);
       const waveK = isEel ? 5.2 : 3.6;
       const expPow = isEel ? 1.3 : 2.0;
+      const stripLim = eelWaveBoost ? 0.85 : 0.62;
 
       for (let k = numStrips - 1; k >= 0; k--) {
         const s = 1 - (k + 0.5) / numStrips;
@@ -1374,7 +1378,7 @@
           turnBendVox * sBody * sBody;
         if (k < numStrips - 1) {
           const prev = stripOffsetsY[k + 1];
-          off = clampNum(off, prev - 0.62, prev + 0.62);
+          off = clampNum(off, prev - stripLim, prev + stripLim);
         }
         stripOffsetsY[k] = off;
       }
@@ -1481,6 +1485,8 @@
     // 每条鱼仅做 1 次矩阵变换，用精确逆投影映射层高 yLayer，消除逐层 save/restore 开销
     ctx.scale(1, SIN_P);
     ctx.rotate(drawYaw);
+    // 仅海獭仰浮：绕前进轴翻转腹面朝上（蓝海燕同用 OTTER_SURFACE 不翻转）
+    if (loc === EngineMod.LOCOMOTION.OTTER_SURFACE && f.speciesId === "haita") ctx.scale(1, -1);
     ctx.scale(pxScale * pulseX, pxScale * pulseX);
 
     const atlas = baked.atlas;
@@ -2031,12 +2037,16 @@
       const isEel = loc === EngineMod.LOCOMOTION.EEL_ANGUILIFORM;
       const isFast = loc === EngineMod.LOCOMOTION.FISH_FAST_CRUISE;
       const isRigidFin = loc === EngineMod.LOCOMOTION.RIGID_FIN_FISH;
-      const maxWaveVox = isEel ? 4.8 : isFast ? 3.0 : isRigidFin ? 1.1 : 3.8;
-      const maxTurnVox = isEel ? 4.2 : isFast ? 3.2 : isRigidFin ? 1.2 : 3.8;
-      const waveAmpVox = clampNum(f.waveAmp * (isEel ? 3.2 : 2.9), -maxWaveVox, maxWaveVox);
+      // 高 waveAmp 鳗形（水蛭/蝾螈）略抬可见波幅上限，常规鳗鱼保持原钳制
+      const eelWaveBoost = isEel && f.waveAmp > 2.2;
+      const maxWaveVox = isEel ? (eelWaveBoost ? 7.0 : 4.8) : isFast ? 3.0 : isRigidFin ? 1.1 : 3.8;
+      const maxTurnVox = isEel ? (eelWaveBoost ? 5.5 : 4.2) : isFast ? 3.2 : isRigidFin ? 1.2 : 3.8;
+      const waveMul = isEel ? (eelWaveBoost ? 3.6 : 3.2) : 2.9;
+      const waveAmpVox = clampNum(f.waveAmp * waveMul, -maxWaveVox, maxWaveVox);
       const turnBendVox = clampNum(f.turnBend * 3.1, -maxTurnVox, maxTurnVox);
       const waveK = isEel ? 5.2 : 3.6;
       const expPow = isEel ? 1.3 : 2.0;
+      const stripLim = eelWaveBoost ? 0.85 : 0.62;
 
       for (let k = numStrips - 1; k >= 0; k--) {
         const s = 1 - (k + 0.5) / numStrips;
@@ -2046,7 +2056,7 @@
           turnBendVox * sBody * sBody;
         if (k < numStrips - 1) {
           const prev = stripOffsetsY[k + 1];
-          off = clampNum(off, prev - 0.62, prev + 0.62);
+          off = clampNum(off, prev - stripLim, prev + stripLim);
         }
         stripOffsetsY[k] = off;
       }
@@ -2154,6 +2164,7 @@
 
     mScale(1, SIN_P);
     mRotate(drawYaw);
+    if (loc === EngineMod.LOCOMOTION.OTTER_SURFACE && f.speciesId === "haita") mScale(1, -1);
     mScale(pxScale * pulseX, pxScale * pulseX);
 
     const atlas = baked.atlas;

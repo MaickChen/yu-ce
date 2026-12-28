@@ -32,7 +32,7 @@
 | `CEPHALOPOD_JET` | 喷水推进 / 章鱼底爬 | 17 | 枪乌贼、大王乌贼、真蛸、蓝环章鱼、鹦鹉螺 | 周期性一喷一滑脉动推进；章鱼多在底栖爬行歇息 |
 | `JELLYFISH_PULSE` | 伞盖脉动漂浮 | 6 | 海月水母、海蜇、皇冠水母、僧帽水母、海天使 | `waveAmp=0`，伞盖周期性收缩推进（`pulseScaleX/Y`）与舒张缓沉 |
 | `CETACEAN_FLUKE` | 水平尾叶上下打尾 | 15 | 蓝鲸、虎鲸、抹香鲸、宽吻海豚、中华白海豚、儒艮 | `waveAmp=0`，**背腹上下波动（`verticalWaveAmp`）**，周期性上浮换气 |
-| `OTTER_SURFACE` | 水面仰浮 | 1 | 海獭 | 贴近水面随波浪上下轻荡（`crawlBob`） |
+| `OTTER_SURFACE` | 水面仰浮 | 1 | 海獭（蓝海燕等也可复用） | 贴近水面；**仅 `haita`** 腹面朝上（roll≈π + 绘制翻转），其他同模态物种不翻转 |
 | `PINNIPED_SWIM` | 海兽划水潜游 | 8 | 港海豹、加州海狮、海象、海狗 | 舒缓弧线潜游 + 轻微背腹起伏与前肢划水，定期上浮换气 |
 | `RIGID_PADDLE` | 刚壳四肢划水 | 10 | 绿海龟、玳瑁、棱皮龟、中华鳖、草龟、牛蛙 | **躯壳 100% 刚性（`waveAmp=0`）**，靠前鳍/四肢周期性划水推进 |
 | `FLATFISH_UNDULATE` | 伏底静卧 · 贴底滑行 | 9 | 比目鱼、牙鲆、高眼鲽、多宝鱼、舌鳎 | 多时间伏沙静卧，移动时贴底轻柔上下起伏滑行 |
@@ -54,7 +54,7 @@
   state, stateLabel, waterLayer, layerLabel,
   x, y, z, vx, vy, vz, speed, yaw, pitch, roll, sizeScale,
   // 水平行波（鱼类 / 鳗类）
-  wavePhase, waveAmp, waveK, waveHeadCut, turnBend, canBend,
+  wavePhase, waveAmp, waveK, waveHeadCut, turnBend, canBend, preferredPitch (optional species pitch bias),
   // 垂直打尾（鲸豚 / 海兽 / 比目鱼）与双翼扇动（鳐魟）
   verticalWavePhase, verticalWaveAmp, wingPhase, wingAmp,
   // 脉动缩放（水母 / 头足 / 海参）与底栖姿态（固着 / 花园鳗 / 螃蟹）

@@ -147,18 +147,19 @@
   function computeSizeScale(avgLenCm) {
     const cm = Math.max(1.5, avgLenCm || 25);
     let scale;
+    // 建议改：拉开微型与巨型跨度，保持分段连续单调，小个体仍可读（≳~30px）
     if (cm <= 6) {
-      scale = 0.40 + (Math.log(cm / 1.5) / Math.log(6 / 1.5)) * 0.16;
+      scale = 0.38 + (Math.log(cm / 1.5) / Math.log(6 / 1.5)) * 0.14;
     } else if (cm <= 18) {
-      scale = 0.56 + (Math.log(cm / 6) / Math.log(18 / 6)) * 0.28;
+      scale = 0.52 + (Math.log(cm / 6) / Math.log(18 / 6)) * 0.26;
     } else if (cm <= 55) {
-      scale = 0.84 + (Math.log(cm / 18) / Math.log(55 / 18)) * 0.38;
+      scale = 0.78 + (Math.log(cm / 18) / Math.log(55 / 18)) * 0.40;
     } else if (cm <= 220) {
-      scale = 1.22 + (Math.log(cm / 55) / Math.log(220 / 55)) * 0.56;
+      scale = 1.18 + (Math.log(cm / 55) / Math.log(220 / 55)) * 0.62;
     } else if (cm <= 700) {
-      scale = 1.78 + (Math.log(cm / 220) / Math.log(700 / 220)) * 0.54;
+      scale = 1.80 + (Math.log(cm / 220) / Math.log(700 / 220)) * 0.72;
     } else {
-      scale = 2.32 + clamp(Math.log(cm / 700) / Math.log(3000 / 700), 0, 1) * 0.54;
+      scale = 2.52 + clamp(Math.log(cm / 700) / Math.log(3000 / 700), 0, 1) * 0.98;
     }
     return +scale.toFixed(3);
   }
@@ -308,6 +309,7 @@
     let waveK = 4.2;         // 行波空间波数（蛇形鱼更高）
     let waveHeadCut = 0.16;  // 头部刚性区间比例
     let verticalWaveAmp = 0; // 上下背腹波动幅度（鲸豚/海兽/比目鱼）
+    let preferredPitch = null; // 可选物种俯仰偏置（如带鱼斜立伏击）
     let wingAmp = 0;         // 双翼上下扇动幅度（鳐魟）
     let pectoralFreq = 4.2;
     let schoolAffinity = 0.65;
@@ -494,6 +496,8 @@
       if (typeof ov.schoolAffinity === "number") schoolAffinity = ov.schoolAffinity;
       if (typeof ov.isBottomLocked === "boolean") isBottomLocked = ov.isBottomLocked;
       if (typeof ov.locomotionLabel === "string") locomotionLabel = ov.locomotionLabel;
+      if (typeof ov.preferredPitch === "number") preferredPitch = ov.preferredPitch;
+      else if (typeof ov.pitchBias === "number") preferredPitch = ov.pitchBias;
     }
 
         const sizeFactor = clamp(1.12 - (sizeScale - 0.8) * 0.22, 0.72, 1.18);
@@ -533,6 +537,7 @@
       wingAmp: +wingAmp.toFixed(2),
       pectoralFreq: +pectoralFreq.toFixed(2),
       schoolAffinity: +schoolAffinity.toFixed(2),
+      preferredPitch: preferredPitch == null ? null : +Number(preferredPitch).toFixed(3),
       canBend: waveAmp > 0.01,
       bodyLenPx,
       bodyHeightPx,
@@ -598,9 +603,9 @@
       const targetAmp = f.state === STATES.GLIDE ? 0.52 : f.state === STATES.HOVER ? 0.68 : 1.0;
       f.limbAmp = lerp(f.limbAmp == null ? 1.0 : f.limbAmp, targetAmp, clamp(effDt * 4.0, 0, 1));
     } else if (f.limbMode === "turtle_paddle") {
-      // 淡水龟/中华鳖四肢对角交替划水；贴沙静伏(HOVER)时收拢休眠
-      const resting = f.state === STATES.HOVER && f.speed < 2.5;
-      const targetAmp = resting ? 0.06 : f.state === STATES.GLIDE ? 0.42 : 1.0;
+      // 淡水龟/中华鳖四肢对角交替划水；HOVER 静伏收肢（~0.30，接近中华鳖均值），游动保持划水
+      const resting = f.state === STATES.HOVER;
+      const targetAmp = resting ? 0.30 : f.state === STATES.GLIDE ? 0.42 : 1.0;
       f.limbAmp = lerp(f.limbAmp == null ? 1.0 : f.limbAmp, targetAmp, clamp(effDt * 5.0, 0, 1));
       const paddleHz = resting ? 0.35 : f.state === STATES.BURST ? 2.4 : 1.5 + Math.min(0.65, f.speed * 0.018);
       f.limbPhase = (f.limbPhase + paddleHz * effDt * Math.PI * 2) % (Math.PI * 400);
@@ -1386,17 +1391,27 @@
         f.y = clamp(f.y, this.height * 0.09, maxSafeY);
         f.z = clamp(f.z, 18, this.depth - 18);
 
-        // 俯仰角：海马与水母始终保持直立不俯仰
+        // 俯仰角：海马与水母始终保持直立不俯仰；海獭仰浮 pitch=0（翻转由 roll 表达）
         if (loc === LOCOMOTION.SEAHORSE_UPRIGHT || loc === LOCOMOTION.JELLYFISH_PULSE || loc === LOCOMOTION.OTTER_SURFACE) {
           f.pitch = 0;
           if (loc === LOCOMOTION.SEAHORSE_UPRIGHT) {
             f.crawlBob = Math.sin(this.time * 2.4 + f.noiseSeed) * 3.2;
           }
         } else {
-          const targetPitch = clamp(Math.atan2(-f.vy, Math.max(20, horizSpeed)), -0.34, 0.34);
+          let targetPitch = clamp(Math.atan2(-f.vy, Math.max(20, horizSpeed)), -0.34, 0.34);
+          if (typeof p.preferredPitch === "number") {
+            // 物种俯仰偏置（带鱼斜立等）：与运动俯仰合成并放宽钳制
+            targetPitch = clamp(targetPitch + p.preferredPitch, -0.95, 0.95);
+          }
           f.pitch = lerp(f.pitch, targetPitch, clamp(effDt * 4.5, 0, 1));
         }
-        f.roll = lerp(f.roll, clamp(-f.yawVel * 0.12, -0.22, 0.22), clamp(effDt * 4.5, 0, 1));
+        if (loc === LOCOMOTION.OTTER_SURFACE && f.speciesId === "haita") {
+          // 仅海獭仰浮：绕长轴翻到接近腹面朝上（π）；蓝海燕等同模态不翻转
+          const belly = Math.PI + clamp(-f.yawVel * 0.1, -0.18, 0.18);
+          f.roll = lerp(f.roll, belly, clamp(effDt * 3.2, 0, 1));
+        } else {
+          f.roll = lerp(f.roll, clamp(-f.yawVel * 0.12, -0.22, 0.22), clamp(effDt * 4.5, 0, 1));
+        }
 
         // 水平行波摆尾（仅 canBend === true 的鱼类与蛇形生物！）
         const speedRatio = f.speed / Math.max(15, p.baseSpeed);
