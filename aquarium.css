@@ -345,3 +345,36 @@ html, body {
   .search-wrap input { width: 120px; }
   .hint-toast { display: none; }
 }
+
+/* 光照时段切换：自动 / 白天 / 下午 / 晚上 */
+.time-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.2);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+}
+.time-switch button {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: rgba(238, 250, 255, 0.82);
+  border-radius: 999px;
+  padding: 4px 8px;
+  font-size: 12px;
+  line-height: 1.2;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.time-switch button:hover { background: rgba(255, 255, 255, 0.14); }
+.time-switch button.active {
+  background: rgba(255, 255, 255, 0.88);
+  color: #0d2a40;
+  font-weight: 700;
+}
+
+@media (max-width: 760px) {
+  .time-switch button { padding: 4px 6px; font-size: 11px; }
+}

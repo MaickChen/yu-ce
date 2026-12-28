@@ -724,10 +724,112 @@
   let plantLayerFront = null;
   let plantLayerFrontCtx = null;
 
-  // 水体调色板（由浅到深的有限色阶）
-  const WATER_BANDS = ["#bdeefa", "#a3e2f4", "#86d2ec", "#69c0e2", "#51acd6", "#3f97c6", "#3384b4", "#2a72a1", "#24628f", "#1f557f"].map(hexRgb);
-  // 沙地调色板
-  const SAND_BANDS = ["#ecdcb2", "#e2cf9f", "#d6c08e", "#c9b17e", "#bba26f"].map(hexRgb);
+  // ---------- 白天 / 下午 / 晚上 三套像素光照调色板 ----------
+  // 时段划分（按观看者本地时间）：白天 06:00–16:00，下午 16:00–19:00，晚上 19:00–次日 06:00
+  const LIGHT_THEMES = {
+    day: {
+      water: ["#bdeefa", "#a3e2f4", "#86d2ec", "#69c0e2", "#51acd6", "#3f97c6", "#3384b4", "#2a72a1", "#24628f", "#1f557f"],
+      sand: ["#ecdcb2", "#e2cf9f", "#d6c08e", "#c9b17e", "#bba26f"],
+      rayBright: [236, 252, 255, 132], rayDim: [214, 244, 255, 104],
+      surf: "rgba(236, 252, 255, 0.55)", surfLine: "#f4feff",
+      plants: [
+        { outline: "#1d5a3c", dark: "#2b7a48", mid: "#3f9a55", light: "#62bd6a", tip: "#8fd67e" },
+        { outline: "#1f5e46", dark: "#2c8256", mid: "#43a364", light: "#69c47a", tip: "#97dc8c" },
+        { outline: "#245a34", dark: "#347a3e", mid: "#4a9a4a", light: "#72bd5c", tip: "#a2d872" },
+      ],
+      dune: "#cdbd97", duneD: "#bfae88", edge: "#f6ecc9", edgeD: "#b39a68", ripple: "#bda677", rippleL: "#f1e4bf",
+      stones: [
+        { base: "#b9ab8c", light: "#d9cdb0", dark: "#8d8066", line: "#5f5644" },
+        { base: "#9fa39c", light: "#c3c7bf", dark: "#767b76", line: "#4f5450" },
+        { base: "#c7b28e", light: "#e3d3b2", dark: "#9a8562", line: "#66563d" },
+        { base: "#8e969b", light: "#b6c0c4", dark: "#677075", line: "#454d52" },
+      ],
+      stoneShadow: "#9c885f", stoneHi: "#f4ecd6",
+      shadowRGB: "24, 55, 76", shadowBoost: 0,
+      bubble: { "#": "rgba(230, 250, 255, 0.9)", o: "rgba(214, 244, 252, 0.45)", "*": "#ffffff" },
+    },
+    afternoon: {
+      water: ["#cdeee4", "#b2e2da", "#95d3d2", "#79c2ca", "#61aec0", "#4f9ab4", "#4287a6", "#387596", "#306586", "#295676"],
+      sand: ["#f1dcae", "#e8cd97", "#dcbc83", "#cfab72", "#c09a63"],
+      rayBright: [255, 236, 176, 140], rayDim: [255, 214, 132, 108],
+      surf: "rgba(255, 226, 160, 0.6)", surfLine: "#fff1c4",
+      plants: [
+        { outline: "#24543a", dark: "#347444", mid: "#4a9450", light: "#74b862", tip: "#a6d276" },
+        { outline: "#275840", dark: "#367c4e", mid: "#4e9c5c", light: "#7abe6c", tip: "#acd680" },
+        { outline: "#2c5432", dark: "#3e743a", mid: "#569446", light: "#84b858", tip: "#b6d26c" },
+      ],
+      dune: "#d2b98a", duneD: "#c2a878", edge: "#fbe9bd", edgeD: "#b8925c", ripple: "#c09c66", rippleL: "#f6e2b2",
+      stones: [
+        { base: "#bfa982", light: "#e0cba4", dark: "#907a5a", line: "#62523a" },
+        { base: "#a4a294", light: "#c9c6b6", dark: "#787668", line: "#504f46" },
+        { base: "#ccad80", light: "#e9d0a6", dark: "#9c7e56", line: "#685234" },
+        { base: "#929498", light: "#bcbec0", dark: "#686c72", line: "#464a50" },
+      ],
+      stoneShadow: "#a08456", stoneHi: "#fbf0d2",
+      shadowRGB: "40, 50, 66", shadowBoost: 0,
+      bubble: { "#": "rgba(255, 246, 222, 0.9)", o: "rgba(255, 236, 196, 0.42)", "*": "#fffdf2" },
+    },
+    night: {
+      water: ["#3a5a8e", "#32507f", "#2b4671", "#253d64", "#203558", "#1b2e4d", "#172843", "#14223a", "#111d32", "#0e182a"],
+      sand: ["#8f8a78", "#827d6c", "#757060", "#686454", "#5c584a"],
+      rayBright: [206, 224, 255, 118], rayDim: [168, 196, 240, 88],
+      surf: "rgba(176, 204, 246, 0.42)", surfLine: "#d6e4ff",
+      plants: [
+        { outline: "#0f2e26", dark: "#174436", mid: "#225c46", light: "#34785a", tip: "#4c9068" },
+        { outline: "#10302c", dark: "#18483e", mid: "#24604e", light: "#367c62", tip: "#4e946e" },
+        { outline: "#142e22", dark: "#1c4430", mid: "#285c3e", light: "#3c7850", tip: "#54905e" },
+      ],
+      dune: "#6e6c60", duneD: "#605e54", edge: "#a6a48e", edgeD: "#5a584c", ripple: "#5e5c50", rippleL: "#96947f",
+      stones: [
+        { base: "#6e6c62", light: "#8e8c7e", dark: "#52504a", line: "#34332e" },
+        { base: "#626a6c", light: "#828c8e", dark: "#484f52", line: "#2e3336" },
+        { base: "#76705e", light: "#96907a", dark: "#56523f", line: "#36332a" },
+        { base: "#5a646e", light: "#7a8690", dark: "#424a52", line: "#2a3036" },
+      ],
+      stoneShadow: "#4e4c42", stoneHi: "#b4b8c4",
+      shadowRGB: "4, 10, 24", shadowBoost: 0.06,
+      bubble: { "#": "rgba(206, 226, 255, 0.85)", o: "rgba(170, 200, 240, 0.32)", "*": "#eef4ff" },
+    },
+  };
+  const LIGHT_STORE_KEY = "yuce.aquarium.light.v1";
+  const LIGHT_MODES = ["auto", "day", "afternoon", "night"];
+
+  function lightForHour(h) {
+    if (h >= 6 && h < 16) return "day";
+    if (h >= 16 && h < 19) return "afternoon";
+    return "night";
+  }
+  function readStoredLightMode() {
+    try {
+      const v = localStorage.getItem(LIGHT_STORE_KEY);
+      return LIGHT_MODES.includes(v) ? v : "auto";
+    } catch (e) {
+      return "auto";
+    }
+  }
+  // URL 覆盖（仅本次打开有效，不写入存储）：?time=day|afternoon|night|auto
+  const urlLightMode = (() => {
+    const m = /(?:^|[?&])time=(auto|day|afternoon|night)(?:&|$)/.exec(location.search);
+    return m ? m[1] : null;
+  })();
+  let lightMode = urlLightMode || readStoredLightMode();
+  let lightKey = lightMode === "auto" ? lightForHour(new Date().getHours()) : lightMode;
+  let theme = null;
+  let WATER_BANDS = null;
+  let SAND_BANDS = null;
+  let PLANT_PALETTES = null;
+
+  function applyLightTheme(key) {
+    lightKey = key;
+    const th = LIGHT_THEMES[key];
+    theme = th;
+    WATER_BANDS = th.water.map(hexRgb);
+    SAND_BANDS = th.sand.map(hexRgb);
+    PLANT_PALETTES = th.plants.map((p) => ({
+      outline: hexRgb(p.outline), dark: hexRgb(p.dark), mid: hexRgb(p.mid), light: hexRgb(p.light), tip: hexRgb(p.tip),
+    }));
+  }
+  applyLightTheme(lightKey);
 
   function buildStaticBackground() {
     bgPixW = Math.ceil(viewW / BG_PX) + 1;
@@ -801,10 +903,11 @@
         if (dens < 0.97 && dens <= bayer4(x + left, y) * 0.8) continue;
         const o = (y * w + x) * 4;
         const bright = u < 0.35 && f < 0.5;
-        d[o] = bright ? 236 : 214;
-        d[o + 1] = bright ? 252 : 244;
-        d[o + 2] = 255;
-        d[o + 3] = bright ? 132 : 104;
+        const rc = bright ? theme.rayBright : theme.rayDim;
+        d[o] = rc[0];
+        d[o + 1] = rc[1];
+        d[o + 2] = rc[2];
+        d[o + 3] = rc[3];
       }
     }
     g.putImageData(img, 0, 0);
@@ -830,7 +933,7 @@
     // 顶部像素水面：阶梯波纹 + 亮色反光短横线
     ctx.save();
     const P = BG_PX;
-    ctx.fillStyle = "rgba(236, 252, 255, 0.55)";
+    ctx.fillStyle = theme.surf;
     const surfRows = Math.max(3, Math.round((viewH * 0.05) / P));
     for (let x = 0; x < bgPixW; x++) {
       const wx = x * P;
@@ -845,7 +948,7 @@
     }
     ctx.globalAlpha = 1;
     // 亮色反光：断开的像素短横线，随时间左右漂移
-    ctx.fillStyle = "#f4feff";
+    ctx.fillStyle = theme.surfLine;
     const lineY = Math.round(surfRows * 0.7);
     for (let x = 0; x < bgPixW; x++) {
       const wx = x * P;
@@ -858,13 +961,6 @@
   }
 
   // 像素水草：逐列/逐行写入低分辨率图层，再整体最近邻放大
-  const PLANT_PALETTES = [
-    { outline: "#1d5a3c", dark: "#2b7a48", mid: "#3f9a55", light: "#62bd6a", tip: "#8fd67e" },
-    { outline: "#1f5e46", dark: "#2c8256", mid: "#43a364", light: "#69c47a", tip: "#97dc8c" },
-    { outline: "#245a34", dark: "#347a3e", mid: "#4a9a4a", light: "#72bd5c", tip: "#a2d872" },
-  ].map((p) => ({
-    outline: hexRgb(p.outline), dark: hexRgb(p.dark), mid: hexRgb(p.mid), light: hexRgb(p.light), tip: hexRgb(p.tip),
-  }));
 
   function putPix(d, w, h, x, y, c) {
     if (x < 0 || y < 0 || x >= w || y >= h) return;
@@ -958,7 +1054,7 @@
       const ry = Math.max(1, Math.round(Math.max(4, f.bodyLenPx * (0.36 + (1 - heightFactor) * 0.2) * 0.22) / P));
       const cx = Math.round(f.x / P);
       const cy = Math.round(Math.min(viewH - 6, sy) / P);
-      ctx.fillStyle = "rgba(24, 55, 76, " + alpha.toFixed(3) + ")";
+      ctx.fillStyle = "rgba(" + theme.shadowRGB + ", " + Math.min(0.4, alpha + theme.shadowBoost).toFixed(3) + ")";
       for (let dy = -ry; dy <= ry; dy++) {
         const span = Math.floor(rx * Math.sqrt(Math.max(0, 1 - (dy * dy) / ((ry + 0.5) * (ry + 0.5)))));
         if (span <= 0) continue;
@@ -975,12 +1071,12 @@
     const img = g.createImageData(w, h);
     const d = img.data;
     const put = (x, y, c) => putPix(d, w, h, x, y, c);
-    const DUNE = hexRgb("#cdbd97");
-    const DUNE_D = hexRgb("#bfae88");
-    const EDGE = hexRgb("#f6ecc9");
-    const EDGE_D = hexRgb("#b39a68");
-    const RIPPLE = hexRgb("#bda677");
-    const RIPPLE_L = hexRgb("#f1e4bf");
+    const DUNE = hexRgb(theme.dune);
+    const DUNE_D = hexRgb(theme.duneD);
+    const EDGE = hexRgb(theme.edge);
+    const EDGE_D = hexRgb(theme.edgeD);
+    const RIPPLE = hexRgb(theme.ripple);
+    const RIPPLE_L = hexRgb(theme.rippleL);
     const surf = new Int16Array(w);
     for (let x = 0; x < w; x++) {
       const sx = x * BG_PX;
@@ -1022,12 +1118,7 @@
       if ((hv % 11) === 0) put(x, sy + 3 + (hv % 7), RIPPLE);
     }
     // 像素鹅卵石
-    const STONES = [
-      { base: "#b9ab8c", light: "#d9cdb0", dark: "#8d8066", line: "#5f5644" },
-      { base: "#9fa39c", light: "#c3c7bf", dark: "#767b76", line: "#4f5450" },
-      { base: "#c7b28e", light: "#e3d3b2", dark: "#9a8562", line: "#66563d" },
-      { base: "#8e969b", light: "#b6c0c4", dark: "#677075", line: "#454d52" },
-    ].map((s) => ({ base: hexRgb(s.base), light: hexRgb(s.light), dark: hexRgb(s.dark), line: hexRgb(s.line) }));
+    const STONES = theme.stones.map((s) => ({ base: hexRgb(s.base), light: hexRgb(s.light), dark: hexRgb(s.dark), line: hexRgb(s.line) }));
     for (let i = 0; i < pebbles.length; i++) {
       const pb = pebbles[i];
       const cx = Math.round(pb.x / BG_PX);
@@ -1037,7 +1128,7 @@
       const st = STONES[i % STONES.length];
       const inside = (dx, dy) => (dx * dx) / ((rx + 0.4) * (rx + 0.4)) + (dy * dy) / ((ry + 0.4) * (ry + 0.4)) <= 1;
       // 底部投影
-      for (let dx = -rx + 1; dx <= rx + 1; dx++) if (inside(dx - 1, ry)) put(cx + dx, cy + ry + 1, hexRgb("#9c885f"));
+      for (let dx = -rx + 1; dx <= rx + 1; dx++) if (inside(dx - 1, ry)) put(cx + dx, cy + ry + 1, hexRgb(theme.stoneShadow));
       for (let dy = -ry - 1; dy <= ry + 1; dy++) {
         for (let dx = -rx - 1; dx <= rx + 1; dx++) {
           if (!inside(dx, dy)) continue;
@@ -1050,7 +1141,7 @@
         }
       }
       // 高光点
-      put(cx - Math.round(rx * 0.35), cy - Math.round(ry * 0.4), hexRgb("#f4ecd6"));
+      put(cx - Math.round(rx * 0.35), cy - Math.round(ry * 0.4), hexRgb(theme.stoneHi));
     }
     g.putImageData(img, 0, 0);
   }
@@ -1063,7 +1154,6 @@
     [".###.", "#**o#", "#*oo#", "#ooo#", ".###."],
     ["..###..", ".#**o#.", "#**oo.#", "#*ooo.#", "#oooo.#", ".#ooo#.", "..###.."],
   ];
-  const BUBBLE_COLORS = { "#": hexRgb("#e6faff"), o: [214, 244, 252], "*": [255, 255, 255] };
 
   function updateAndDrawBubbles(dt, t, target) {
     const dst = target || mainCtx;
@@ -1087,8 +1177,7 @@
         for (let x = 0; x < sw; x++) {
           const ch = spr[y][x];
           if (ch === ".") continue;
-          const c = BUBBLE_COLORS[ch];
-          dst.fillStyle = ch === "o" ? "rgba(214, 244, 252, 0.45)" : ch === "#" ? "rgba(230, 250, 255, 0.9)" : "#ffffff";
+          dst.fillStyle = theme.bubble[ch];
           dst.fillRect((ox + x) * P, (oy + y) * P, P, P);
         }
       }
@@ -2385,6 +2474,59 @@
     }
   });
 
+
+  // ---------- 光照模式：自动（本地时钟）/ 手动 ----------
+  const timeSwitch = document.getElementById("timeSwitch");
+  function resolvedLightKey() {
+    return lightMode === "auto" ? lightForHour(new Date().getHours()) : lightMode;
+  }
+  function refreshTimeSwitch() {
+    if (!timeSwitch) return;
+    const btns = timeSwitch.querySelectorAll("button[data-time]");
+    for (let i = 0; i < btns.length; i++) {
+      const m = btns[i].getAttribute("data-time");
+      btns[i].classList.toggle("active", m === lightMode);
+      btns[i].setAttribute("aria-pressed", m === lightMode ? "true" : "false");
+      if (m === "auto") {
+        const label = { day: "白天", afternoon: "下午", night: "晚上" }[lightKey];
+        btns[i].title = "按本地时间自动切换（当前：" + label + "）";
+      }
+    }
+    timeSwitch.setAttribute("data-light", lightKey);
+  }
+  // 只在光照实际变化时重建静态背景缓存
+  function syncLighting(force) {
+    const key = resolvedLightKey();
+    if (key !== lightKey) {
+      applyLightTheme(key);
+      if (bgWaterCanvas) buildStaticBackground();
+    } else if (force && bgWaterCanvas) {
+      buildStaticBackground();
+    }
+    refreshTimeSwitch();
+  }
+  function setLightMode(mode, persist) {
+    if (!LIGHT_MODES.includes(mode)) return;
+    lightMode = mode;
+    if (persist) {
+      try { localStorage.setItem(LIGHT_STORE_KEY, mode); } catch (e) {}
+    }
+    syncLighting(false);
+  }
+  if (timeSwitch) {
+    timeSwitch.addEventListener("click", (e) => {
+      const btn = e.target.closest("button[data-time]");
+      if (!btn) return;
+      setLightMode(btn.getAttribute("data-time"), true);
+    });
+  }
+  // 页面常开时定期检查本地时钟（每 30 秒），跨时段才重建背景
+  setInterval(() => { if (lightMode === "auto") syncLighting(false); }, 30000);
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && lightMode === "auto") syncLighting(false);
+  });
+  refreshTimeSwitch();
+
   btnShuffle.addEventListener("click", () => {
     repopulate(Number(rngCount.value) || 12);
   });
@@ -2551,6 +2693,8 @@
     if (fgCanvas) fgCanvas.classList.add("renderer-off");
   }
   window.YuceAquarium.renderer = useGL ? "webgl" : "2d";
+  window.YuceAquarium.getLighting = function () { return { mode: lightMode, light: lightKey }; };
+  window.YuceAquarium.setLightMode = function (m) { setLightMode(m, true); };
   window.YuceAquarium.glStats = glStats;
   window.YuceAquarium.getLimbStates = function (f) {
     const b = bakeSpecies(f.speciesId);
