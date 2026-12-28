@@ -637,6 +637,9 @@
           hue: 128 + rng() * 34,
           light: isFront ? 36 + rng() * 10 : 30 + rng() * 10,
           segments: 7,
+          palIdx: Math.floor(rng() * 3),
+          leaves: rng() < 0.45 ? 1 + Math.floor(rng() * 2) : 0,
+          leafSide: Math.floor(rng() * 2),
         };
         if (isFront) plantsFront.push(plant);
         else plantsBack.push(plant);
@@ -674,6 +677,7 @@
       wobbleAmp: 4 + r() * 10,
       wobbleFreq: 1.5 + r() * 2.2,
       phase: r() * Math.PI * 2,
+      spriteIdx: Math.min(4, Math.floor(((1.8 + r() * 4.8) - 1.8) / 4.8 * 5)),
     };
   }
 
@@ -681,182 +685,268 @@
     return EngineMod.sandSurfaceY(x, viewH);
   }
 
-  // 静态背景离屏缓存：只在 resize() 时重画一次，逐帧仅整张贴回（源画布帧间不被改写，无 GPU 同步）
-  let bgWaterCanvas = null;
-  let bgSandCanvas = null;
-  let surfGrad = null;
+  // ---------- 像素风背景：统一像素网格（1 个背景像素 = BG_PX 个 CSS 像素） ----------
+  // 所有背景元素先画在低分辨率离屏画布上，再用最近邻整数放大贴回，保证方块像素、硬边缘。
+  const BG_PX = 3;
+  let bgPixW = 1;
+  let bgPixH = 1;
+  const BAYER4 = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+  function bayer4(x, y) {
+    return (BAYER4[(y & 3) * 4 + (x & 3)] + 0.5) / 16;
+  }
+  function hexRgb(hex) {
+    const n = parseInt(hex.slice(1), 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  }
 
-  function makeScreenCanvas() {
+  function makePixCanvas(w, h) {
     const c = document.createElement("canvas");
-    c.width = Math.max(1, Math.round(viewW * dpr));
-    c.height = Math.max(1, Math.round(viewH * dpr));
+    c.width = Math.max(1, w);
+    c.height = Math.max(1, h);
     const g = c.getContext("2d");
-    g.setTransform(dpr, 0, 0, dpr, 0, 0);
     return [c, g];
   }
 
+  // 低分辨率像素图 → 屏幕（最近邻放大，像素对齐到网格）
+  function blitPix(target, low, dxPix, dyPix) {
+    target.imageSmoothingEnabled = false;
+    target.drawImage(
+      low, 0, 0, low.width, low.height,
+      dxPix * BG_PX, dyPix * BG_PX, low.width * BG_PX, low.height * BG_PX
+    );
+  }
+
+  // 静态背景离屏缓存：只在 resize() 时重画一次，逐帧仅整张贴回（源画布帧间不被改写，无 GPU 同步）
+  let bgWaterCanvas = null;
+  let bgSandCanvas = null;
+  let plantLayerBack = null;
+  let plantLayerBackCtx = null;
+  let plantLayerFront = null;
+  let plantLayerFrontCtx = null;
+
+  // 水体调色板（由浅到深的有限色阶）
+  const WATER_BANDS = ["#bdeefa", "#a3e2f4", "#86d2ec", "#69c0e2", "#51acd6", "#3f97c6", "#3384b4", "#2a72a1", "#24628f", "#1f557f"].map(hexRgb);
+  // 沙地调色板
+  const SAND_BANDS = ["#ecdcb2", "#e2cf9f", "#d6c08e", "#c9b17e", "#bba26f"].map(hexRgb);
+
   function buildStaticBackground() {
-    // 1) 水体渐变
-    const [wc, wctx] = makeScreenCanvas();
-    const grad = wctx.createLinearGradient(0, 0, 0, viewH);
-    grad.addColorStop(0.0, "#bcecf8");
-    grad.addColorStop(0.12, "#8ad4ec");
-    grad.addColorStop(0.48, "#4ea5cf");
-    grad.addColorStop(0.84, "#2d759f");
-    grad.addColorStop(1.0, "#1f587c");
-    wctx.fillStyle = grad;
-    wctx.fillRect(0, 0, viewW, viewH);
+    bgPixW = Math.ceil(viewW / BG_PX) + 1;
+    bgPixH = Math.ceil(viewH / BG_PX) + 1;
+
+    // 1) 水体：分阶色带 + 色带交界处有序抖动（Bayer 4x4）
+    const [wc, wctx] = makePixCanvas(bgPixW, bgPixH);
+    const wimg = wctx.createImageData(bgPixW, bgPixH);
+    const wd = wimg.data;
+    const nBands = WATER_BANDS.length;
+    for (let y = 0; y < bgPixH; y++) {
+      const t = Math.min(1, y / Math.max(1, bgPixH - 1));
+      // 让色带边界略微错落，避免完全水平的机械直线
+      const f = t * (nBands - 1);
+      const i0 = Math.min(nBands - 2, Math.floor(f));
+      const frac = f - i0;
+      for (let x = 0; x < bgPixW; x++) {
+        // 交界区占每条色带的中间 60%，用抖动过渡
+        const dth = bayer4(x, y);
+        // 只在色带交界附近（每条色带约 1/3 高度）做抖动过渡，色带主体保持纯色
+        const mix = Math.max(0, Math.min(1, (frac - 0.41) / 0.18));
+        const c = WATER_BANDS[mix > dth ? i0 + 1 : i0];
+        const o = (y * bgPixW + x) * 4;
+        wd[o] = c[0]; wd[o + 1] = c[1]; wd[o + 2] = c[2]; wd[o + 3] = 255;
+      }
+    }
+    wctx.putImageData(wimg, 0, 0);
     bgWaterCanvas = wc;
 
     // 2) 沙床 + 沙纹 + 鹅卵石（透明底，保持原先「背景水草之后再画沙」的遮挡顺序）
-    const [sc, sctx] = makeScreenCanvas();
+    const [sc, sctx] = makePixCanvas(bgPixW, bgPixH);
     paintSandbed(sctx);
     bgSandCanvas = sc;
 
-    // 3) 水面高光渐变（形状随时间波动，但渐变本身不变）
-    surfGrad = ctx.createLinearGradient(0, 0, 0, viewH * 0.085);
-    surfGrad.addColorStop(0, "rgba(245, 254, 255, 0.72)");
-    surfGrad.addColorStop(0.55, "rgba(205, 245, 255, 0.28)");
-    surfGrad.addColorStop(1, "rgba(180, 236, 255, 0)");
-
-    // 4) 斜射光束：光束只做整体水平平移，透明度随时间整体缩放。
-    //    以基准透明度预渲染到独立小图，逐帧平移贴回并用 globalAlpha 还原明暗变化。
+    // 3) 斜射光束：像素光束小图，逐帧按整像素平移
     for (let i = 0; i < rays.length; i++) bakeRay(rays[i]);
 
-    // 5) 水草纵向渐变（每株固定，不再每帧新建）
-    const bakePlant = (p) => {
-      const baseY = sandYAt(p.x) + 8;
-      const g = ctx.createLinearGradient(p.x, baseY, p.x, baseY - p.height);
-      g.addColorStop(0, "hsl(" + p.hue + ", 42%, " + (p.light - 8) + "%)");
-      g.addColorStop(1, "hsl(" + (p.hue + 10) + ", 54%, " + (p.light + 12) + "%)");
-      p.grad = g;
-    };
-    plantsBack.forEach(bakePlant);
-    if (useGL && fgCtx) {
-      plantsFront.forEach((p) => {
-        const baseY = sandYAt(p.x) + 8;
-        const g = fgCtx.createLinearGradient(p.x, baseY, p.x, baseY - p.height);
-        g.addColorStop(0, "hsl(" + p.hue + ", 42%, " + (p.light - 8) + "%)");
-        g.addColorStop(1, "hsl(" + (p.hue + 10) + ", 54%, " + (p.light + 12) + "%)");
-        p.grad = g;
-      });
-    } else {
-      plantsFront.forEach(bakePlant);
-    }
+    // 4) 动态水草的低分辨率图层
+    [plantLayerBack, plantLayerBackCtx] = makePixCanvas(bgPixW, bgPixH);
+    [plantLayerFront, plantLayerFrontCtx] = makePixCanvas(bgPixW, bgPixH);
   }
 
   function bakeRay(ray) {
-    const topX = viewW * ray.xFrac;
-    const botX = topX + ray.slant;
-    const xs = [topX - ray.width * 0.45, topX + ray.width * 0.45, botX + ray.width * 0.95, botX - ray.width * 0.35];
-    const pad = 2;
-    const left = Math.floor(Math.min.apply(null, xs) - pad);
-    const right = Math.ceil(Math.max.apply(null, xs) + pad);
-    const bottom = Math.ceil(viewH * 0.9 + pad);
+    const topX = (viewW * ray.xFrac) / BG_PX;
+    const slant = ray.slant / BG_PX;
+    const wTop = (ray.width * 0.9) / BG_PX;
+    const wBot = (ray.width * 1.3) / BG_PX;
+    const bottom = Math.ceil((viewH * 0.9) / BG_PX);
+    const left = Math.floor(Math.min(topX - wTop * 0.5, topX + slant - wBot * 0.5) - 2);
+    const right = Math.ceil(Math.max(topX + wTop * 0.5, topX + slant + wBot * 0.5) + 2);
     const w = Math.max(1, right - left);
-    const h = Math.max(1, bottom);
-    const c = document.createElement("canvas");
-    c.width = Math.max(1, Math.ceil(w * dpr));
-    c.height = Math.max(1, Math.ceil(h * dpr));
-    const g = c.getContext("2d");
-    g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const a = ray.alpha;
-    const lg = g.createLinearGradient(topX, 0, botX, viewH * 0.88);
-    lg.addColorStop(0, "rgba(240, 253, 255, " + (a * 1.9).toFixed(3) + ")");
-    lg.addColorStop(0.45, "rgba(210, 248, 255, " + a.toFixed(3) + ")");
-    lg.addColorStop(1, "rgba(180, 238, 255, 0)");
-    g.fillStyle = lg;
-    g.beginPath();
-    g.moveTo(topX - ray.width * 0.45 - left, 0);
-    g.lineTo(topX + ray.width * 0.45 - left, 0);
-    g.lineTo(botX + ray.width * 0.95 - left, viewH * 0.9);
-    g.lineTo(botX - ray.width * 0.35 - left, viewH * 0.9);
-    g.closePath();
-    g.fill();
+    const h = Math.max(1, bottom + 1);
+    const [c, g] = makePixCanvas(w, h);
+    const img = g.createImageData(w, h);
+    const d = img.data;
+    const strength = 0.8 + ray.alpha * 3.0;
+    for (let y = 0; y < h; y++) {
+      const f = y / Math.max(1, bottom);
+      const cx = topX + slant * f;
+      const halfW = (wTop + (wBot - wTop) * f) * 0.5;
+      // 越往下越淡，底部抖动消散
+      const fade = Math.pow(1 - f, 0.8);
+      for (let x = 0; x < w; x++) {
+        const gx = x + left + 0.5;
+        const u = Math.abs(gx - cx) / Math.max(0.5, halfW);
+        if (u > 1) continue;
+        // 光束内部：中心实心，边缘用抖动过渡成像素颗粒
+        // 光束内部实心，只有两侧边缘与下端用抖动过渡成像素颗粒
+        let dens = fade * strength;
+        if (u > 0.78) dens *= 1 - (u - 0.78) / 0.22 * 0.7;
+        if (dens < 0.97 && dens <= bayer4(x + left, y) * 0.8) continue;
+        const o = (y * w + x) * 4;
+        const bright = u < 0.35 && f < 0.5;
+        d[o] = bright ? 236 : 214;
+        d[o + 1] = bright ? 252 : 244;
+        d[o + 2] = 255;
+        d[o + 3] = bright ? 132 : 104;
+      }
+    }
+    g.putImageData(img, 0, 0);
     ray.sprite = c;
     ray.spriteLeft = left;
-    ray.spriteW = w;
     ray.spriteH = h;
   }
 
   function drawWaterBackground(t) {
-    // 淡蓝清澈水体渐变（预渲染）
-    ctx.drawImage(bgWaterCanvas, 0, 0, viewW, viewH);
+    // 像素水体色带（预渲染）
+    blitPix(ctx, bgWaterCanvas, 0, 0);
 
-    // 水面斜射光线（丁达尔光束，预渲染小图 + 平移 + 透明度调制）
+    // 水面斜射像素光束（预渲染小图 + 整像素平移 + 透明度调制）
     ctx.save();
     for (let i = 0; i < rays.length; i++) {
       const ray = rays[i];
-      const sway = Math.sin(t * ray.speed + ray.phase) * 28;
+      const sway = Math.round((Math.sin(t * ray.speed + ray.phase) * 28) / BG_PX);
       ctx.globalAlpha = 0.82 + 0.18 * Math.sin(t * ray.speed * 1.3 + ray.phase);
-      ctx.drawImage(ray.sprite, ray.spriteLeft + sway, 0, ray.spriteW, ray.spriteH);
+      blitPix(ctx, ray.sprite, ray.spriteLeft + sway, 0);
     }
     ctx.restore();
 
-    // 顶部微动水面波纹高光
+    // 顶部像素水面：阶梯波纹 + 亮色反光短横线
     ctx.save();
-    ctx.fillStyle = surfGrad;
-    ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.lineTo(viewW, 0);
-    for (let x = viewW; x >= 0; x -= 24) {
-      const sy = viewH * 0.048 + Math.sin(x * 0.015 + t * 1.9) * 5 + Math.cos(x * 0.028 - t * 1.3) * 3;
-      ctx.lineTo(x, sy);
+    const P = BG_PX;
+    ctx.fillStyle = "rgba(236, 252, 255, 0.55)";
+    const surfRows = Math.max(3, Math.round((viewH * 0.05) / P));
+    for (let x = 0; x < bgPixW; x++) {
+      const wx = x * P;
+      const wave = Math.sin(wx * 0.015 + t * 1.9) * 1.6 + Math.cos(wx * 0.028 - t * 1.3) * 1.0;
+      const depth = Math.max(1, Math.round(surfRows * 0.55 + wave));
+      // 水面下方的浅色像素块，按列高度阶梯变化
+      for (let y = 0; y < depth; y++) {
+        if (y === depth - 1 && bayer4(x, y) > 0.5) continue; // 底边抖动
+        ctx.globalAlpha = 1 - y / (depth + 1);
+        ctx.fillRect(x * P, y * P, P, P);
+      }
     }
-    ctx.closePath();
-    ctx.fill();
-
-    // 细亮水面反光线条
-    ctx.strokeStyle = "rgba(255, 255, 255, 0.48)";
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    for (let x = 0; x <= viewW; x += 20) {
-      const sy = viewH * 0.044 + Math.sin(x * 0.016 + t * 2.1) * 4;
-      if (x === 0) ctx.moveTo(x, sy);
-      else ctx.lineTo(x, sy);
+    ctx.globalAlpha = 1;
+    // 亮色反光：断开的像素短横线，随时间左右漂移
+    ctx.fillStyle = "#f4feff";
+    const lineY = Math.round(surfRows * 0.7);
+    for (let x = 0; x < bgPixW; x++) {
+      const wx = x * P;
+      const ph = Math.sin(wx * 0.02 + t * 1.6);
+      const yy = lineY + Math.round(Math.sin(wx * 0.016 + t * 2.1) * 1.3);
+      if (ph > 0.15) ctx.fillRect(x * P, yy * P, P, P);
+      if (ph > 0.75 && ((x >> 1) & 1) === 0) ctx.fillRect(x * P, (yy - 2) * P, P, P);
     }
-    ctx.lineTo(viewW, viewH * 0.044 + Math.sin(viewW * 0.016 + t * 2.1) * 4);
-    ctx.stroke();
     ctx.restore();
+  }
+
+  // 像素水草：逐列/逐行写入低分辨率图层，再整体最近邻放大
+  const PLANT_PALETTES = [
+    { outline: "#1d5a3c", dark: "#2b7a48", mid: "#3f9a55", light: "#62bd6a", tip: "#8fd67e" },
+    { outline: "#1f5e46", dark: "#2c8256", mid: "#43a364", light: "#69c47a", tip: "#97dc8c" },
+    { outline: "#245a34", dark: "#347a3e", mid: "#4a9a4a", light: "#72bd5c", tip: "#a2d872" },
+  ].map((p) => ({
+    outline: hexRgb(p.outline), dark: hexRgb(p.dark), mid: hexRgb(p.mid), light: hexRgb(p.light), tip: hexRgb(p.tip),
+  }));
+
+  function putPix(d, w, h, x, y, c) {
+    if (x < 0 || y < 0 || x >= w || y >= h) return;
+    const o = (y * w + x) * 4;
+    d[o] = c[0]; d[o + 1] = c[1]; d[o + 2] = c[2]; d[o + 3] = 255;
+  }
+
+  function rasterPlant(d, w, h, p, t, front) {
+    const pal = PLANT_PALETTES[p.palIdx % PLANT_PALETTES.length];
+    const baseY = Math.round((sandYAt(p.x) + 8) / BG_PX);
+    const baseX = Math.round(p.x / BG_PX);
+    const H = Math.max(6, Math.round(p.height / BG_PX));
+    const halfBase = Math.max(1, Math.round((p.width * 0.5) / BG_PX));
+    const rows = [];
+    for (let k = 0; k <= H; k++) {
+      const frac = k / H;
+      const sway = Math.sin(t * p.speed + p.phase - frac * 1.8) * ((16 * frac * frac) / BG_PX);
+      const cx = baseX + Math.round(sway);
+      let half = Math.round(halfBase * (1 - frac * 0.7));
+      if (frac > 0.9) half = 0;
+      half = Math.max(frac > 0.9 ? 0 : 1, half);
+      if (halfBase <= 1 && frac > 0.55) half = 0;
+      rows.push({ y: baseY - k, cx, half, frac });
+    }
+    // 先描边（左右各 1 像素 + 顶端），再填色，保证轮廓完整
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i];
+      putPix(d, w, h, r.cx - r.half - 1, r.y, pal.outline);
+      putPix(d, w, h, r.cx + r.half + 1, r.y, pal.outline);
+    }
+    const tip = rows[rows.length - 1];
+    for (let x = tip.cx - tip.half - 1; x <= tip.cx + tip.half + 1; x++) putPix(d, w, h, x, tip.y - 1, pal.outline);
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i];
+      for (let x = r.cx - r.half; x <= r.cx + r.half; x++) {
+        let c;
+        if (r.frac > 0.82) c = pal.tip;
+        else if (x === r.cx - r.half && r.half >= 1) c = pal.light; // 左侧受光
+        else if (x === r.cx + r.half && r.half >= 2) c = pal.dark; // 右侧背光
+        else c = r.frac < 0.25 ? pal.dark : pal.mid;
+        if (front && c === pal.mid) c = pal.light;
+        putPix(d, w, h, x, r.y, c);
+      }
+    }
+    // 侧叶：每隔一段从主茎斜伸出一小片像素叶
+    const leaves = p.leaves || 0;
+    for (let L = 0; L < leaves; L++) {
+      const k = Math.round(H * (0.3 + 0.22 * L));
+      if (k >= rows.length) break;
+      const r = rows[k];
+      const dir = (L + p.leafSide) % 2 === 0 ? 1 : -1;
+      const len = 3 + ((L + p.leafSide) % 2);
+      for (let s = 1; s <= len; s++) {
+        const lx = r.cx + dir * (r.half + s);
+        const ly = r.y - Math.floor(s * 0.7);
+        putPix(d, w, h, lx, ly - 1, pal.outline);
+        putPix(d, w, h, lx, ly + 1, pal.outline);
+        putPix(d, w, h, lx, ly, s === len ? pal.tip : pal.light);
+      }
+      putPix(d, w, h, r.cx + dir * (r.half + len + 1), r.y - Math.floor(len * 0.7), pal.outline);
+    }
   }
 
   function drawPlantList(list, t, target) {
-    const ctx = target || mainCtx;
-    ctx.save();
-    for (let i = 0; i < list.length; i++) {
-      const p = list[i];
-      const baseY = sandYAt(p.x) + 8;
-      const segH = p.height / p.segments;
-      ctx.beginPath();
-      ctx.moveTo(p.x - p.width * 0.45, baseY);
-      const ptsL = [];
-      const ptsR = [];
-      for (let s = 1; s <= p.segments; s++) {
-        const frac = s / p.segments;
-        const sway = Math.sin(t * p.speed + p.phase - frac * 1.8) * (16 * frac * frac);
-        const cx = p.x + sway;
-        const cy = baseY - s * segH;
-        const halfW = p.width * 0.5 * (1 - frac * 0.72);
-        ptsL.push([cx - halfW, cy]);
-        ptsR.push([cx + halfW, cy]);
-      }
-      for (let s = 0; s < ptsL.length; s++) ctx.lineTo(ptsL[s][0], ptsL[s][1]);
-      for (let s = ptsR.length - 1; s >= 0; s--) ctx.lineTo(ptsR[s][0], ptsR[s][1]);
-      ctx.lineTo(p.x + p.width * 0.45, baseY);
-      ctx.closePath();
-
-      ctx.fillStyle = p.grad;
-      ctx.fill();
-    }
-    ctx.restore();
+    const dst = target || mainCtx;
+    const front = list === plantsFront;
+    const low = front ? plantLayerFront : plantLayerBack;
+    const lctx = front ? plantLayerFrontCtx : plantLayerBackCtx;
+    if (!low) return;
+    const img = lctx.createImageData(bgPixW, bgPixH);
+    for (let i = 0; i < list.length; i++) rasterPlant(img.data, bgPixW, bgPixH, list[i], t, front);
+    lctx.putImageData(img, 0, 0);
+    blitPix(dst, low, 0, 0);
   }
 
   function drawSandbed(fishSnap) {
-    // 静态沙石底图（resize 时预渲染）
-    ctx.drawImage(bgSandCanvas, 0, 0, viewW, viewH);
+    // 静态像素沙石底图（resize 时预渲染）
+    blitPix(ctx, bgSandCanvas, 0, 0);
 
-    // 鱼在缸底投射的柔和阴影
+    // 鱼在缸底投射的像素阴影（阶梯椭圆 + 抖动边缘）
     ctx.save();
+    const P = BG_PX;
     for (let i = 0; i < fishSnap.length; i++) {
       const f = fishSnap[i];
       const sy = sandYAt(f.x) + 10 + (f.z / engine.depth) * 18;
@@ -864,69 +954,122 @@
       const heightFactor = Math.max(0, 1 - distToFloor / (viewH * 0.85));
       if (heightFactor <= 0.05) continue;
       const alpha = 0.06 + heightFactor * 0.16;
-      const rx = f.bodyLenPx * (0.36 + (1 - heightFactor) * 0.2);
-      const ry = Math.max(4, rx * 0.22);
+      const rx = Math.max(2, Math.round((f.bodyLenPx * (0.36 + (1 - heightFactor) * 0.2)) / P));
+      const ry = Math.max(1, Math.round(Math.max(4, f.bodyLenPx * (0.36 + (1 - heightFactor) * 0.2) * 0.22) / P));
+      const cx = Math.round(f.x / P);
+      const cy = Math.round(Math.min(viewH - 6, sy) / P);
       ctx.fillStyle = "rgba(24, 55, 76, " + alpha.toFixed(3) + ")";
-      ctx.beginPath();
-      ctx.ellipse(f.x, Math.min(viewH - 6, sy), rx, ry, 0, 0, Math.PI * 2);
-      ctx.fill();
+      for (let dy = -ry; dy <= ry; dy++) {
+        const span = Math.floor(rx * Math.sqrt(Math.max(0, 1 - (dy * dy) / ((ry + 0.5) * (ry + 0.5)))));
+        if (span <= 0) continue;
+        const edge = Math.abs(dy) === ry ? 1 : 0;
+        ctx.fillRect((cx - span + edge) * P, (cy + dy) * P, (span - edge) * 2 * P, P);
+      }
     }
     ctx.restore();
   }
 
-  function paintSandbed(ctx) {
-    // 远景沙丘层
-    ctx.beginPath();
-    ctx.moveTo(0, viewH);
-    for (let x = 0; x <= viewW; x += 28) {
-      ctx.lineTo(x, sandYAt(x) - 10 + Math.cos(x * 0.007) * 5);
+  function paintSandbed(g) {
+    const w = bgPixW;
+    const h = bgPixH;
+    const img = g.createImageData(w, h);
+    const d = img.data;
+    const put = (x, y, c) => putPix(d, w, h, x, y, c);
+    const DUNE = hexRgb("#cdbd97");
+    const DUNE_D = hexRgb("#bfae88");
+    const EDGE = hexRgb("#f6ecc9");
+    const EDGE_D = hexRgb("#b39a68");
+    const RIPPLE = hexRgb("#bda677");
+    const RIPPLE_L = hexRgb("#f1e4bf");
+    const surf = new Int16Array(w);
+    for (let x = 0; x < w; x++) {
+      const sx = x * BG_PX;
+      surf[x] = Math.round(sandYAt(sx) / BG_PX);
     }
-    ctx.lineTo(viewW, sandYAt(viewW) - 10 + Math.cos(viewW * 0.007) * 5);
-    ctx.lineTo(viewW, viewH);
-    ctx.closePath();
-    ctx.fillStyle = "#c9ba96";
-    ctx.fill();
-
-    // 主前景沙床
-    const sandGrad = ctx.createLinearGradient(0, viewH * 0.86, 0, viewH);
-    sandGrad.addColorStop(0, "#e8dab6");
-    sandGrad.addColorStop(0.45, "#d6c397");
-    sandGrad.addColorStop(1, "#b7a073");
-    ctx.beginPath();
-    ctx.moveTo(0, viewH);
-    for (let x = 0; x <= viewW; x += 24) {
-      ctx.lineTo(x, sandYAt(x));
+    const nS = SAND_BANDS.length;
+    for (let x = 0; x < w; x++) {
+      const sy = surf[x];
+      // 远景沙丘层（露出主沙面上方几像素）
+      const duneY = sy - 3 + Math.round(Math.cos(x * BG_PX * 0.007) * 1.4);
+      for (let y = duneY; y < sy; y++) put(x, y, y === duneY ? DUNE_D : DUNE);
+      // 主沙面顶边高光线
+      put(x, sy, EDGE);
+      for (let y = sy + 1; y < h; y++) {
+        const t = (y - sy) / Math.max(1, h - sy);
+        const f = t * (nS - 1);
+        const i0 = Math.min(nS - 2, Math.floor(f));
+        const frac = f - i0;
+        const mix = Math.max(0, Math.min(1, (frac - 0.15) / 0.7));
+        put(x, y, SAND_BANDS[mix > bayer4(x, y) ? i0 + 1 : i0]);
+      }
+      // 顶边下方一条暗线，增加厚度感
+      if (bayer4(x, sy + 1) > 0.35) put(x, sy + 1, EDGE_D);
     }
-    ctx.lineTo(viewW, sandYAt(viewW));
-    ctx.lineTo(viewW, viewH);
-    ctx.closePath();
-    ctx.fillStyle = sandGrad;
-    ctx.fill();
-
-    // 缸底鹅卵石
-    ctx.save();
+    // 沙纹：顺着沙面的短横线（暗线 + 上方亮线）
+    for (let x = 0; x < w; x++) {
+      const sy = surf[x];
+      for (let band = 0; band < 4; band++) {
+        const yy = sy + 4 + band * 5 + Math.round(Math.sin(x * 0.09 + band * 1.7) * 1.2);
+        const seg = Math.floor((x + band * 7) / 9);
+        const inSeg = (x + band * 7) % 9;
+        if (((seg * 7 + band * 3) % 5) < 3 && inSeg < 6) {
+          put(x, yy, RIPPLE);
+          if (inSeg > 0 && inSeg < 5) put(x, yy - 1, RIPPLE_L);
+        }
+      }
+      // 沙粒噪点
+      const hv = ((x * 73856093) ^ ((sy + 3) * 19349663)) >>> 0;
+      if ((hv % 11) === 0) put(x, sy + 3 + (hv % 7), RIPPLE);
+    }
+    // 像素鹅卵石
+    const STONES = [
+      { base: "#b9ab8c", light: "#d9cdb0", dark: "#8d8066", line: "#5f5644" },
+      { base: "#9fa39c", light: "#c3c7bf", dark: "#767b76", line: "#4f5450" },
+      { base: "#c7b28e", light: "#e3d3b2", dark: "#9a8562", line: "#66563d" },
+      { base: "#8e969b", light: "#b6c0c4", dark: "#677075", line: "#454d52" },
+    ].map((s) => ({ base: hexRgb(s.base), light: hexRgb(s.light), dark: hexRgb(s.dark), line: hexRgb(s.line) }));
     for (let i = 0; i < pebbles.length; i++) {
       const pb = pebbles[i];
-      const py = sandYAt(pb.x) + pb.yOff;
-      ctx.save();
-      ctx.translate(pb.x, py);
-      ctx.rotate(pb.rot);
-      ctx.fillStyle = pb.color;
-      ctx.beginPath();
-      ctx.ellipse(0, 0, pb.rx, pb.ry, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = "rgba(255, 255, 255, 0.18)";
-      ctx.beginPath();
-      ctx.ellipse(-pb.rx * 0.22, -pb.ry * 0.28, pb.rx * 0.45, pb.ry * 0.35, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
+      const cx = Math.round(pb.x / BG_PX);
+      const cy = Math.round((sandYAt(pb.x) + pb.yOff) / BG_PX);
+      const rx = Math.max(3, Math.round(pb.rx / BG_PX));
+      const ry = Math.max(2, Math.round((pb.rx * 0.62) / BG_PX));
+      const st = STONES[i % STONES.length];
+      const inside = (dx, dy) => (dx * dx) / ((rx + 0.4) * (rx + 0.4)) + (dy * dy) / ((ry + 0.4) * (ry + 0.4)) <= 1;
+      // 底部投影
+      for (let dx = -rx + 1; dx <= rx + 1; dx++) if (inside(dx - 1, ry)) put(cx + dx, cy + ry + 1, hexRgb("#9c885f"));
+      for (let dy = -ry - 1; dy <= ry + 1; dy++) {
+        for (let dx = -rx - 1; dx <= rx + 1; dx++) {
+          if (!inside(dx, dy)) continue;
+          const border = !inside(dx - 1, dy) || !inside(dx + 1, dy) || !inside(dx, dy - 1) || !inside(dx, dy + 1);
+          let c = st.base;
+          if (border) c = st.line;
+          else if (dx + dy < -(rx + ry) * 0.35) c = st.light;
+          else if (dx + dy > (rx + ry) * 0.45) c = st.dark;
+          put(cx + dx, cy + dy, c);
+        }
+      }
+      // 高光点
+      put(cx - Math.round(rx * 0.35), cy - Math.round(ry * 0.4), hexRgb("#f4ecd6"));
     }
-    ctx.restore();
+    g.putImageData(img, 0, 0);
   }
 
+  // 像素气泡图案（# 轮廓，o 内部淡色，* 高光）
+  const BUBBLE_SPRITES = [
+    ["##", "##"],
+    [".#.", "#o#", ".#."],
+    [".##.", "#*o#", "#oo#", ".##."],
+    [".###.", "#**o#", "#*oo#", "#ooo#", ".###."],
+    ["..###..", ".#**o#.", "#**oo.#", "#*ooo.#", "#oooo.#", ".#ooo#.", "..###.."],
+  ];
+  const BUBBLE_COLORS = { "#": hexRgb("#e6faff"), o: [214, 244, 252], "*": [255, 255, 255] };
+
   function updateAndDrawBubbles(dt, t, target) {
-    const ctx = target || mainCtx;
-    ctx.save();
+    const dst = target || mainCtx;
+    const P = BG_PX;
+    dst.save();
+    dst.imageSmoothingEnabled = false;
     for (let i = 0; i < bubbles.length; i++) {
       const b = bubbles[i];
       b.y -= b.vy * dt;
@@ -935,20 +1078,22 @@
         continue;
       }
       const bx = b.x + Math.sin(t * b.wobbleFreq + b.phase) * b.wobbleAmp;
-      ctx.strokeStyle = "rgba(235, 252, 255, 0.56)";
-      ctx.fillStyle = "rgba(220, 248, 255, 0.16)";
-      ctx.lineWidth = 1.1;
-      ctx.beginPath();
-      ctx.arc(bx, b.y, b.radius, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      // 气泡高光点
-      ctx.fillStyle = "rgba(255, 255, 255, 0.72)";
-      ctx.beginPath();
-      ctx.arc(bx - b.radius * 0.32, b.y - b.radius * 0.32, Math.max(0.8, b.radius * 0.26), 0, Math.PI * 2);
-      ctx.fill();
+      const spr = BUBBLE_SPRITES[b.spriteIdx];
+      const sh = spr.length;
+      const sw = spr[0].length;
+      const ox = Math.round(bx / P) - (sw >> 1);
+      const oy = Math.round(b.y / P) - (sh >> 1);
+      for (let y = 0; y < sh; y++) {
+        for (let x = 0; x < sw; x++) {
+          const ch = spr[y][x];
+          if (ch === ".") continue;
+          const c = BUBBLE_COLORS[ch];
+          dst.fillStyle = ch === "o" ? "rgba(214, 244, 252, 0.45)" : ch === "#" ? "rgba(230, 250, 255, 0.9)" : "#ffffff";
+          dst.fillRect((ox + x) * P, (oy + y) * P, P, P);
+        }
+      }
     }
-    ctx.restore();
+    dst.restore();
   }
 
   // ---------- 3. 60fps Sprite-Stacking 实时渲染（严格等比，无拉伸压扁） ----------
