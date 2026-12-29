@@ -872,28 +872,27 @@
   const LF_ETA = 1 / 1.333; // 空气 → 水
   const LF_G = 260; // 视觉调校的重力加速度（px/s²），决定波速 ω = sqrt(g·k)
   // 5 组不同波长 / 方向 / 相位的波（波长、振幅单位：CSS 像素）
+  // 长涌浪为主：聚焦区数量少、间距大，光束呈少量宽束；两组反向长波叠加产生分裂 / 合并
   const LF_WAVES = [
-    { lambda: 420, amp: 11, dir: 1, phase: 0.3 },
-    { lambda: 290, amp: 7, dir: -1, phase: 2.1 },
-    { lambda: 190, amp: 4, dir: 1, phase: 4.2 },
-    { lambda: 120, amp: 1.4, dir: -1, phase: 1.0 },
+    { lambda: 620, amp: 16, dir: 1, phase: 0.3 },
+    { lambda: 430, amp: 9, dir: -1, phase: 2.1 },
   ];
   // 各时段物理参数：太阳/月亮高度角、方位、波幅/波长/波速倍率、入水光强、光束颜色、量化阈值
   const LF_PARAMS = {
     day: {
       elev: 72, dir: 0.35, amp: 1.0, len: 1.0, speed: 1.0, gain: 1.0,
-      color: [226, 248, 255], strength: [0, 0.16, 0.34, 0.56, 0.8],
-      thr: [1.06, 1.28, 1.65, 2.3], caustic: 0.85, fish: 0.34,
+      color: [226, 248, 255], strength: [0, 0.2, 0.4, 0.62, 0.86],
+      thr: [0.99, 1.08, 1.22, 1.4], caustic: 0.85, fish: 0.5, blur: 12,
     },
     afternoon: {
-      elev: 22, dir: 1, amp: 1.15, len: 1.1, speed: 0.78, gain: 1.0,
+      elev: 22, dir: 1, amp: 0.8, len: 1.1, speed: 0.78, gain: 1.0,
       color: [255, 222, 146], strength: [0, 0.16, 0.34, 0.56, 0.8],
-      thr: [1.06, 1.28, 1.65, 2.3], caustic: 0.9, fish: 0.34,
+      thr: [1.02, 1.16, 1.42, 1.78], caustic: 0.9, fish: 0.5, blur: 16,
     },
     night: {
-      elev: 58, dir: -0.3, amp: 0.5, len: 1.1, speed: 0.7, gain: 0.22,
+      elev: 58, dir: -0.3, amp: 0.5, len: 1.1, speed: 0.7, gain: 0.42,
       color: [176, 204, 255], strength: [0, 0.2, 0.4, 0.62, 0.82],
-      thr: [1.06, 1.28, 1.65, 2.3], caustic: 0.6, fish: 0.26,
+      thr: [1.0, 1.05, 1.12, 1.21], caustic: 0.6, fish: 0.4, blur: 12,
     },
   };
   // 轻度 Beer-Lambert 分色吸收：红光先衰减，深处略偏青蓝（水族箱尺度下很克制）
@@ -909,7 +908,6 @@
   let lfTrans = null; // 每列菲涅尔透射率
   let lfLand = null; // 当前深度行各列光线落点（背景像素坐标）
   let lfEnergy = null; // Float32 光场强度
-  let lfLevel = null; // 量化亮度档 0..4
   let lfBeamCanvas = null, lfBeamCtx = null, lfBeamImg = null;
   let lfSandCanvas = null, lfSandCtx = null, lfSandImg = null;
   let lfFishCanvas = null, lfFishCtx = null, lfFishImg = null;
@@ -941,18 +939,18 @@
     lfTrans = new Float32Array(lfN);
     lfLand = new Float32Array(lfN);
     lfEnergy = new Float32Array(lfW * lfH);
-    lfLevel = new Uint8Array(lfW * lfH);
     lfCoarseE = new Float32Array(lfCW * lfCH);
     lfCoarseL = new Uint8Array(lfCW * lfCH);
     lfSandRow = new Int16Array(lfW);
     lfDiff = new Float32Array(lfCW + 2);
-    [lfBeamCanvas, lfBeamCtx] = makePixCanvas(lfW, lfH);
+    // 光束与鱼身受光贴图直接按粗网格尺寸生成，绘制时最近邻放大 2×2 背景像素，省去逐像素展开
+    [lfBeamCanvas, lfBeamCtx] = makePixCanvas(lfCW, lfCH);
     [lfSandCanvas, lfSandCtx] = makePixCanvas(lfW, lfH);
-    [lfFishCanvas, lfFishCtx] = makePixCanvas(lfW, lfH);
-    lfBeamImg = lfBeamCtx.createImageData(lfW, lfH);
+    [lfFishCanvas, lfFishCtx] = makePixCanvas(lfCW, lfCH);
+    lfBeamImg = lfBeamCtx.createImageData(lfCW, lfCH);
     lfBeam32 = new Uint32Array(lfBeamImg.data.buffer);
     lfSandImg = lfSandCtx.createImageData(lfW, lfH);
-    lfFishImg = lfFishCtx.createImageData(lfW, lfH);
+    lfFishImg = lfFishCtx.createImageData(lfCW, lfCH);
     lfFish32 = new Uint32Array(lfFishImg.data.buffer);
     lfTime = -1;
   }
@@ -1093,7 +1091,7 @@
     const inv = 1 / lfMean;
     for (let i = 0; i < cnt; i++) E[i] *= inv;
     // 水体散射：沿水平方向做小半径三角加权模糊，让聚焦亮线扩展成有宽度的光束
-    lfBlurH(E, lfCW, lfCH, 2);
+    lfBlurH(E, lfCW, lfCH, prm.blur || 12);
 
     // 4) 量化为少量亮度档（硬边像素块）
     const thr = prm.thr;
@@ -1103,23 +1101,13 @@
       L[i] = v < thr[0] ? 0 : v < thr[1] ? 1 : v < thr[2] ? 2 : v < thr[3] ? 3 : 4;
     }
 
-    // 粗网格 → 背景像素网格（2×2 块）
-    const LF = lfLevel;
-    for (let y = 0; y < lfH; y++) {
-      const crow = Math.min(lfCH - 1, y >> 1) * lfCW;
-      const orow = y * lfW;
-      for (let x = 0; x < lfW; x++) {
-        LF[orow + x] = L[crow + Math.min(lfCW - 1, x >> 1)];
-      }
-    }
-
-    // 5) 生成光束图层（带 Beer-Lambert 深度着色）与鱼身受光贴图
+    // 5) 直接在粗网格上生成光束图层（带 Beer-Lambert 深度着色）与鱼身受光贴图
     const bd = lfBeam32;
     const fd = lfFish32;
     const col = prm.color;
     const gain = prm.gain;
-    for (let y = 0; y < lfH; y++) {
-      const depthN = y / Math.max(1, lfH - 1);
+    for (let y = 0; y < lfCH; y++) {
+      const depthN = y / Math.max(1, lfCH - 1);
       const ar = Math.exp(-LF_ABSORB[0] * depthN) * 255;
       const ag = Math.exp(-LF_ABSORB[1] * depthN) * 255;
       const ab = Math.exp(-LF_ABSORB[2] * depthN) * 255;
@@ -1129,10 +1117,10 @@
         const s = prm.strength[lv] * gain * fade;
         lfRowLut[lv] = (0xff000000 | (Math.round((col[2] * s * ab) / 255) << 16) | (Math.round((col[1] * s * ag) / 255) << 8) | Math.round((col[0] * s * ar) / 255)) >>> 0;
       }
-      const row = y * lfW;
-      for (let x = 0; x < lfW; x++) {
+      const row = y * lfCW;
+      for (let x = 0; x < lfCW; x++) {
         const i = row + x;
-        const lv = LF[i];
+        const lv = L[i];
         bd[i] = lfRowLut[lv];
         fd[i] = lfFishLut[lv];
       }
@@ -1149,7 +1137,8 @@
     updateLightField(t);
     ctx.save();
     ctx.globalCompositeOperation = "screen";
-    blitPix(ctx, lfBeamCanvas, 0, 0);
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(lfBeamCanvas, 0, 0, lfCW, lfCH, 0, 0, lfCW * BG_PX * LF_DS, lfCH * BG_PX * LF_DS);
     ctx.restore();
   }
 
@@ -1169,7 +1158,7 @@
       // 取沙面附近 3 行中的最大亮度，避免光束刚好落在轮廓上一行之外
       let lv = 0;
       for (let y = yTop; y <= Math.min(lfH - 1, sy + 1); y++) {
-        const v = lfLevel[y * lfW + x];
+        const v = lfCoarseL[(y >> 1) * lfCW + Math.min(lfCW - 1, x >> 1)];
         if (v > lv) lv = v;
       }
       if (lv === 0) continue;
@@ -1193,13 +1182,18 @@
     ctx.restore();
   }
 
+  // 粗网格亮度档查询（CSS 坐标 → 背景像素 → 2×2 粗格）
+  function lfLevelAt(x, y) {
+    const px = Math.max(0, Math.min(lfCW - 1, Math.floor(x / BG_PX) >> 1));
+    const py = Math.max(0, Math.min(lfCH - 1, Math.floor(y / BG_PX) >> 1));
+    return lfCoarseL[py * lfCW + px];
+  }
+
   // 鱼身受光：返回鱼所在位置的光场亮度 0..1
   function fishBeamAt(x, y) {
-    if (!lfLevel) return 0;
-    const px = Math.max(0, Math.min(lfW - 1, Math.floor(x / BG_PX)));
-    const py = Math.max(0, Math.min(lfH - 1, Math.floor(y / BG_PX)));
+    if (!lfCoarseL) return 0;
     const prm = LF_PARAMS[lightKey] || LF_PARAMS.day;
-    return (lfLevel[py * lfW + px] / 4) * prm.fish * Math.min(1.2, prm.gain * 1.6 + 0.2);
+    return (lfLevelAt(x, y) / 4) * prm.fish * Math.min(1.2, prm.gain * 1.6 + 0.2);
   }
 
   function drawWaterBackground(t) {
@@ -1962,15 +1956,13 @@
 
   // 光场亮度分档：GL 直接用连续档位比例（着色器逐像素采样），2D 量化为 4 档以便缓存
   function fishBeamLevelGL(x, y) {
-    if (!lfLevel) return 0;
+    if (!lfCoarseL) return 0;
     const prm = LF_PARAMS[lightKey] || LF_PARAMS.day;
     return prm.fish;
   }
   function fishBeamLevel2D(x, y) {
-    if (!lfLevel) return 0;
-    const px = Math.max(0, Math.min(lfW - 1, Math.floor(x / BG_PX)));
-    const py = Math.max(0, Math.min(lfH - 1, Math.floor(y / BG_PX)));
-    const lv = lfLevel[py * lfW + px];
+    if (!lfCoarseL) return 0;
+    const lv = lfLevelAt(x, y);
     return lv <= 1 ? 0 : lv === 2 ? 1 : lv === 3 ? 2 : 3;
   }
   // Canvas 2D 回退：按「时段 + 雾量档位」缓存染色后的图集副本，绘制路径本身不变
