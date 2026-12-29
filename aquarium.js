@@ -597,7 +597,6 @@
   let plantsBack = [];
   let plantsFront = [];
   let bubbles = [];
-  let rays = [];
 
   function initEnvironment() {
     const rng = EngineMod.createRng(8848);
@@ -653,34 +652,6 @@
       bubbles.push(makeBubble(rng, true));
     }
 
-    // 斜射丁达尔光线：宽窄、间距错开，整体从画面上方偏一侧的光源向外呈扇形散开
-    rays = [];
-    const rayLayout = [
-      { xFrac: 0.07, width: 54 },
-      { xFrac: 0.21, width: 104 },
-      { xFrac: 0.37, width: 40 },
-      { xFrac: 0.55, width: 82 },
-      { xFrac: 0.72, width: 60 },
-      { xFrac: 0.9, width: 118 },
-    ];
-    const sourceX = 0.36; // 光源在画面上方、略偏左
-    for (let i = 0; i < rayLayout.length; i++) {
-      const lay = rayLayout[i];
-      const xFrac = lay.xFrac + (rng() - 0.5) * 0.03;
-      rays.push({
-        xFrac,
-        width: lay.width * (0.92 + rng() * 0.16),
-        spread: 1.35 + rng() * 0.3,
-        // 扇形：离光源越远的光束越向外倾斜
-        slant: (xFrac - sourceX) * viewH * 0.62 + (rng() - 0.5) * 18,
-        phase: rng() * Math.PI * 2,
-        speed: 0.22 + rng() * 0.16,
-        swayAmp: 7 + rng() * 7,
-        seed: Math.floor(rng() * 97),
-        alpha: 0.065 + rng() * 0.05,
-        nightSkip: i === 1 || i === 4,
-      });
-    }
   }
 
   function makeBubble(rngFn, randomY) {
@@ -890,135 +861,353 @@
     paintSandbed(sctx);
     bgSandCanvas = sc;
 
-    // 3) 斜射光束：像素光束小图，逐帧按整像素平移
-    for (let i = 0; i < rays.length; i++) bakeRay(rays[i]);
-
     // 4) 动态水草的低分辨率图层
     [plantLayerBack, plantLayerBackCtx] = makePixCanvas(bgPixW, bgPixH);
     [plantLayerFront, plantLayerFrontCtx] = makePixCanvas(bgPixW, bgPixH);
   }
 
-  // 光束横向 3 层实心低透明度色带：亮芯 / 中间带 / 淡外缘（不做点阵抖动）
-  const RAY_CORE_A = 0.62;
-  const RAY_MID_A = 0.38;
-  const RAY_EDGE_A = 0.17;
-  // 沿水深的阶梯衰减（分段常数，段间不抖动）
-  const RAY_FADE_STEPS = [1.0, 0.92, 0.82, 0.7, 0.58, 0.46, 0.34, 0.23, 0.13, 0.05];
+  // ---------- 物理实时水下光场：水面波高场 → 斯涅尔折射 → 光线聚散 → 低分辨率光场 ----------
+  // 取代原先预渲染的光束小图：每帧由动态水面折射出的光线密度决定哪里亮、哪里暗，
+  // 光束会随波浪分裂、合并、明灭；沙面焦散与鱼身受光都取自同一光场。
+  const LF_ETA = 1 / 1.333; // 空气 → 水
+  const LF_G = 260; // 视觉调校的重力加速度（px/s²），决定波速 ω = sqrt(g·k)
+  // 5 组不同波长 / 方向 / 相位的波（波长、振幅单位：CSS 像素）
+  const LF_WAVES = [
+    { lambda: 420, amp: 11, dir: 1, phase: 0.3 },
+    { lambda: 290, amp: 7, dir: -1, phase: 2.1 },
+    { lambda: 190, amp: 4, dir: 1, phase: 4.2 },
+    { lambda: 120, amp: 1.4, dir: -1, phase: 1.0 },
+  ];
+  // 各时段物理参数：太阳/月亮高度角、方位、波幅/波长/波速倍率、入水光强、光束颜色、量化阈值
+  const LF_PARAMS = {
+    day: {
+      elev: 72, dir: 0.35, amp: 1.0, len: 1.0, speed: 1.0, gain: 1.0,
+      color: [226, 248, 255], strength: [0, 0.16, 0.34, 0.56, 0.8],
+      thr: [1.06, 1.28, 1.65, 2.3], caustic: 0.85, fish: 0.34,
+    },
+    afternoon: {
+      elev: 22, dir: 1, amp: 1.15, len: 1.1, speed: 0.78, gain: 1.0,
+      color: [255, 222, 146], strength: [0, 0.16, 0.34, 0.56, 0.8],
+      thr: [1.06, 1.28, 1.65, 2.3], caustic: 0.9, fish: 0.34,
+    },
+    night: {
+      elev: 58, dir: -0.3, amp: 0.5, len: 1.1, speed: 0.7, gain: 0.22,
+      color: [176, 204, 255], strength: [0, 0.2, 0.4, 0.62, 0.82],
+      thr: [1.06, 1.28, 1.65, 2.3], caustic: 0.6, fish: 0.26,
+    },
+  };
+  // 轻度 Beer-Lambert 分色吸收：红光先衰减，深处略偏青蓝（水族箱尺度下很克制）
+  const LF_ABSORB = [0.3, 0.16, 0.07];
 
-  function raySwayPix(ray, t) {
-    return Math.round((Math.sin(t * ray.speed + ray.phase) * ray.swayAmp) / BG_PX);
-  }
-  function rayVisible(ray) {
-    return !(lightKey === "night" && ray.nightSkip);
+  let lfW = 0, lfH = 0;
+  const LF_DS = 2;
+  let lfCW = 0, lfCH = 0;
+  let lfCoarseE = null, lfCoarseL = null;
+  let lfMargin = 0;
+  let lfN = 0; // 参与折射的水面采样列数（含两侧外延）
+  let lfSlope = null; // 每列折射光线的 dx/dy
+  let lfTrans = null; // 每列菲涅尔透射率
+  let lfLand = null; // 当前深度行各列光线落点（背景像素坐标）
+  let lfEnergy = null; // Float32 光场强度
+  let lfLevel = null; // 量化亮度档 0..4
+  let lfBeamCanvas = null, lfBeamCtx = null, lfBeamImg = null;
+  let lfSandCanvas = null, lfSandCtx = null, lfSandImg = null;
+  let lfFishCanvas = null, lfFishCtx = null, lfFishImg = null;
+  let lfSandRow = null;
+  let lfDiff = null;
+  let lfBeam32 = null, lfFish32 = null;
+  const lfRowLut = new Uint32Array(5);
+  const lfFishLut = new Uint32Array(5);
+  for (let lv = 0; lv < 5; lv++) { const fv = Math.round((lv / 4) * 255); lfFishLut[lv] = (0xff000000 | (fv << 16) | (fv << 8) | fv) >>> 0; }
+  let lfTime = -1;
+  let lfMs = 0;
+  let lfGlTex = null;
+  let lfMean = 1;
+
+  function lfEnsure() {
+    if (lfW === bgPixW && lfH === bgPixH && lfEnergy) return;
+    lfW = bgPixW;
+    lfH = bgPixH;
+    // 光场在 2×2 背景像素的粗网格上计算，再按块展开，降低每帧开销
+    lfCW = Math.ceil(bgPixW / LF_DS);
+    lfCH = Math.ceil(bgPixH / LF_DS);
+    // 斜射光会横向漂移：按最大可能漂移外延采样范围
+    lfMargin = Math.ceil((viewH * 1.25) / (BG_PX * LF_DS)) + 4;
+    lfSlope = new Float32Array(lfN);
+    lfTrans = new Float32Array(lfN);
+    lfLand = new Float32Array(lfN);
+    lfN = lfCW + lfMargin * 2 + 1;
+    lfSlope = new Float32Array(lfN);
+    lfTrans = new Float32Array(lfN);
+    lfLand = new Float32Array(lfN);
+    lfEnergy = new Float32Array(lfW * lfH);
+    lfLevel = new Uint8Array(lfW * lfH);
+    lfCoarseE = new Float32Array(lfCW * lfCH);
+    lfCoarseL = new Uint8Array(lfCW * lfCH);
+    lfSandRow = new Int16Array(lfW);
+    lfDiff = new Float32Array(lfCW + 2);
+    [lfBeamCanvas, lfBeamCtx] = makePixCanvas(lfW, lfH);
+    [lfSandCanvas, lfSandCtx] = makePixCanvas(lfW, lfH);
+    [lfFishCanvas, lfFishCtx] = makePixCanvas(lfW, lfH);
+    lfBeamImg = lfBeamCtx.createImageData(lfW, lfH);
+    lfBeam32 = new Uint32Array(lfBeamImg.data.buffer);
+    lfSandImg = lfSandCtx.createImageData(lfW, lfH);
+    lfFishImg = lfFishCtx.createImageData(lfW, lfH);
+    lfFish32 = new Uint32Array(lfFishImg.data.buffer);
+    lfTime = -1;
   }
 
-  function bakeRay(ray) {
-    const topX = (viewW * ray.xFrac) / BG_PX;
-    const slant = ray.slant / BG_PX;
-    const wTop = (ray.width * 0.85) / BG_PX;
-    const wBot = (ray.width * ray.spread) / BG_PX;
-    const bottom = Math.ceil((viewH * 0.9) / BG_PX);
-    const left = Math.floor(Math.min(topX - wTop * 0.5, topX + slant - wBot * 0.5) - 3);
-    const right = Math.ceil(Math.max(topX + wTop * 0.5, topX + slant + wBot * 0.5) + 3);
-    const w = Math.max(1, right - left);
-    const h = Math.max(1, bottom + 1);
-    const [c, g] = makePixCanvas(w, h);
-    const img = g.createImageData(w, h);
-    const d = img.data;
-    const rc = theme.rayBright;
-    const gain = theme.rayGain == null ? 1 : theme.rayGain;
+  function lfFresnel(cosi) {
+    const s2 = LF_ETA * LF_ETA * (1 - cosi * cosi);
+    const cost = Math.sqrt(Math.max(0, 1 - s2));
+    const rs = (cosi - 1.333 * cost) / (cosi + 1.333 * cost);
+    const rp = (cost - 1.333 * cosi) / (cost + 1.333 * cosi);
+    return 0.5 * (rs * rs + rp * rp);
+  }
+
+  let lfPrefix = null;
+  // 水平盒式模糊（半径 3），前缀和实现，边界按有效范围归一
+  function lfBlurH(E, w, h, rad) {
+    if (!lfPrefix || lfPrefix.length !== w + 1) lfPrefix = new Float64Array(w + 1);
+    const PS = lfPrefix;
     for (let y = 0; y < h; y++) {
-      const f = y / Math.max(1, bottom);
-      const cx = topX + slant * f;
-      const halfW = Math.max(1, (wTop + (wBot - wTop) * f) * 0.5);
-      const fade = RAY_FADE_STEPS[Math.min(RAY_FADE_STEPS.length - 1, Math.floor(f * RAY_FADE_STEPS.length))];
-      // 边缘每 4 行一阶，左右各自偶尔外扩/内收 1 像素，形成自然的阶梯边缘
-      const seg = Math.floor(y / 4);
-      const jl = ((seg * 7 + ray.seed) % 5 === 0) ? 1 : (((seg * 3 + ray.seed) % 7 === 0) ? -1 : 0);
-      const jr = ((seg * 5 + ray.seed * 2) % 6 === 0) ? 1 : (((seg * 11 + ray.seed) % 7 === 0) ? -1 : 0);
-      const xL = Math.round(cx - halfW) + jl;
-      const xR = Math.round(cx + halfW) + jr;
-      const span = Math.max(1, xR - xL);
-      const coreHalf = Math.max(0, Math.round(span * 0.2));
-      const midHalf = Math.max(coreHalf + 1, Math.round(span * 0.36));
-      const mid = (xL + xR) * 0.5;
+      const row = y * w;
+      PS[0] = 0;
+      for (let x = 0; x < w; x++) PS[x + 1] = PS[x] + E[row + x];
       for (let x = 0; x < w; x++) {
-        const gx = x + left;
-        if (gx < xL || gx >= xR) continue;
-        const dist = Math.abs(gx + 0.5 - mid);
-        let a = RAY_EDGE_A;
-        if (dist <= coreHalf) a = RAY_CORE_A;
-        else if (dist <= midHalf) a = RAY_MID_A;
-        a *= fade * gain;
-        if (a < 0.006) continue;
-        const o = (y * w + x) * 4;
-        d[o] = rc[0];
-        d[o + 1] = rc[1];
-        d[o + 2] = rc[2];
-        d[o + 3] = Math.round(Math.min(1, a) * 255);
+        const lo = x - rad < 0 ? 0 : x - rad;
+        const hi = x + rad >= w ? w - 1 : x + rad;
+        E[row + x] = (PS[hi + 1] - PS[lo]) / (hi - lo + 1);
       }
     }
-    g.putImageData(img, 0, 0);
-    ray.sprite = c;
-    ray.spriteLeft = left;
-    ray.spriteH = h;
   }
 
-  // 光束落在沙面上的断续像素光斑：与光束摆动同步，只画在沙面轮廓以内
-  function drawSandLightPatches(t) {
+  function updateLightField(t) {
+    lfEnsure();
+    if (t === lfTime) return;
+    lfTime = t;
+    const t0 = performance.now();
     const P = BG_PX;
-    const pc = theme.patch;
-    if (!pc) return;
+    const prm = LF_PARAMS[lightKey] || LF_PARAMS.day;
+
+    // 1) 入射方向：高度角 elev（相对水平面），dir 为水平方位
+    const elev = (prm.elev * Math.PI) / 180;
+    let ix = Math.cos(elev) * prm.dir;
+    const iy = Math.sin(elev);
+    const il = Math.hypot(ix, iy);
+    ix /= il;
+    const iyN = iy / il;
+
+    // 2) 水面波高场：解析求斜率
+    const nw = LF_WAVES.length;
+    const kk = lfK || (lfK = new Float32Array(8));
+    const aa = lfA || (lfA = new Float32Array(8));
+    const pp = lfP || (lfP = new Float32Array(8));
+    for (let w = 0; w < nw; w++) {
+      const wv = LF_WAVES[w];
+      const lambda = wv.lambda * prm.len;
+      const k = (Math.PI * 2) / lambda;
+      kk[w] = k * wv.dir;
+      aa[w] = wv.amp * prm.amp;
+      pp[w] = wv.phase - Math.sqrt(LF_G * k) * prm.speed * t * wv.dir;
+    }
+
+    let slopeMin = Infinity, slopeMax = -Infinity;
+    for (let j = 0; j < lfN; j++) {
+      const x = (j - lfMargin + 0.5) * P * LF_DS;
+      let slope = 0;
+      for (let w = 0; w < nw; w++) {
+        slope += aa[w] * kk[w] * Math.cos(kk[w] * x + pp[w]);
+      }
+      // 屏幕坐标 y 向下：朝上的水面法线 = (-slope, -1) / len
+      const nl = Math.sqrt(slope * slope + 1);
+      const nx = -slope / nl;
+      const ny = -1 / nl;
+      const cosi = -(nx * ix + ny * iyN);
+      const s2 = LF_ETA * LF_ETA * (1 - cosi * cosi);
+      const cost = Math.sqrt(Math.max(0, 1 - s2));
+      const q = LF_ETA * cosi - cost;
+      const tx = LF_ETA * ix + q * nx;
+      const ty = LF_ETA * iyN + q * ny;
+      lfSlope[j] = tx / Math.max(0.05, ty);
+      lfTrans[j] = 1 - lfFresnel(Math.max(0, cosi));
+      if (lfSlope[j] < slopeMin) slopeMin = lfSlope[j];
+      if (lfSlope[j] > slopeMax) slopeMax = lfSlope[j];
+    }
+
+    // 3) 逐深度行：把相邻两列光线之间的能量按落点间距分配 → 聚拢变亮、散开变暗
+    // 中间整像素用差分累加（每段 O(1)），只在两端像素做部分覆盖，结果与逐像素分配一致
+    const E = lfCoarseE;
+    E.fill(0);
+    const D = lfDiff;
+    for (let y = 0; y < lfCH; y++) {
+      const depth = (y + 0.5) * P * LF_DS;
+      const dz = depth / (P * LF_DS);
+      // 只有落点可能进入画面的水面列才需要计算
+      const jA = Math.max(0, Math.floor(lfMargin - 2 - slopeMax * dz));
+      const jB = Math.min(lfN - 1, Math.ceil(lfMargin + lfCW + 2 - slopeMin * dz));
+      for (let j = jA; j <= jB; j++) {
+        lfLand[j] = j - lfMargin + 0.5 + lfSlope[j] * dz;
+      }
+      const row = y * lfCW;
+      D.fill(0);
+      for (let j = jA; j < jB; j++) {
+        let a = lfLand[j];
+        let b = lfLand[j + 1];
+        if (b < a) { const tmp = a; a = b; b = tmp; }
+        const width = b - a;
+        let dens = ((lfTrans[j] + lfTrans[j + 1]) * 0.5) / Math.max(width, 0.2);
+        if (dens > 6) dens = 6;
+        if (b <= 0 || a >= lfCW) continue;
+        if (width < 1e-4) {
+          const xc = Math.max(0, Math.min(lfCW - 1, Math.floor(a)));
+          E[row + xc] += dens * 1e-4;
+          continue;
+        }
+        if (a < 0) a = 0;
+        if (b > lfCW) b = lfCW;
+        const x0 = Math.floor(a);
+        const x1 = Math.min(lfCW - 1, Math.floor(b - 1e-6));
+        if (x0 === x1) {
+          E[row + x0] += dens * (b - a);
+          continue;
+        }
+        E[row + x0] += dens * (x0 + 1 - a);
+        E[row + x1] += dens * (b - x1);
+        if (x1 > x0 + 1) {
+          D[x0 + 1] += dens;
+          D[x1] -= dens;
+        }
+      }
+      let run = 0;
+      for (let x = 0; x < lfCW; x++) {
+        run += D[x];
+        E[row + x] += run;
+      }
+    }
+    // 归一化：让未聚焦区域强度约为 1
+    let sum = 0;
+    const cnt = lfCW * lfCH;
+    for (let i = 0; i < cnt; i += 3) sum += E[i];
+    lfMean = sum / Math.ceil(cnt / 3) || 1;
+    const inv = 1 / lfMean;
+    for (let i = 0; i < cnt; i++) E[i] *= inv;
+    // 水体散射：沿水平方向做小半径三角加权模糊，让聚焦亮线扩展成有宽度的光束
+    lfBlurH(E, lfCW, lfCH, 2);
+
+    // 4) 量化为少量亮度档（硬边像素块）
+    const thr = prm.thr;
+    const L = lfCoarseL;
+    for (let i = 0; i < cnt; i++) {
+      const v = E[i];
+      L[i] = v < thr[0] ? 0 : v < thr[1] ? 1 : v < thr[2] ? 2 : v < thr[3] ? 3 : 4;
+    }
+
+    // 粗网格 → 背景像素网格（2×2 块）
+    const LF = lfLevel;
+    for (let y = 0; y < lfH; y++) {
+      const crow = Math.min(lfCH - 1, y >> 1) * lfCW;
+      const orow = y * lfW;
+      for (let x = 0; x < lfW; x++) {
+        LF[orow + x] = L[crow + Math.min(lfCW - 1, x >> 1)];
+      }
+    }
+
+    // 5) 生成光束图层（带 Beer-Lambert 深度着色）与鱼身受光贴图
+    const bd = lfBeam32;
+    const fd = lfFish32;
+    const col = prm.color;
+    const gain = prm.gain;
+    for (let y = 0; y < lfH; y++) {
+      const depthN = y / Math.max(1, lfH - 1);
+      const ar = Math.exp(-LF_ABSORB[0] * depthN) * 255;
+      const ag = Math.exp(-LF_ABSORB[1] * depthN) * 255;
+      const ab = Math.exp(-LF_ABSORB[2] * depthN) * 255;
+      // 深处光束略微消散
+      const fade = 1 - 0.35 * depthN;
+      for (let lv = 0; lv < 5; lv++) {
+        const s = prm.strength[lv] * gain * fade;
+        lfRowLut[lv] = (0xff000000 | (Math.round((col[2] * s * ab) / 255) << 16) | (Math.round((col[1] * s * ag) / 255) << 8) | Math.round((col[0] * s * ar) / 255)) >>> 0;
+      }
+      const row = y * lfW;
+      for (let x = 0; x < lfW; x++) {
+        const i = row + x;
+        const lv = LF[i];
+        bd[i] = lfRowLut[lv];
+        fd[i] = lfFishLut[lv];
+      }
+    }
+    lfBeamCtx.putImageData(lfBeamImg, 0, 0);
+    lfFishCtx.putImageData(lfFishImg, 0, 0);
+    lfGlDirty = true;
+    lfMs = lfMs * 0.9 + (performance.now() - t0) * 0.1;
+  }
+  let lfK = null, lfA = null, lfP = null;
+  let lfGlDirty = true;
+
+  function drawLightBeams(t) {
+    updateLightField(t);
     ctx.save();
     ctx.globalCompositeOperation = "screen";
-    ctx.imageSmoothingEnabled = false;
-    const landF = 0.86;
-    for (let i = 0; i < rays.length; i++) {
-      const ray = rays[i];
-      if (!rayVisible(ray)) continue;
-      const sway = raySwayPix(ray, t);
-      const topX = (viewW * ray.xFrac) / P;
-      const cx = topX + (ray.slant / P) * landF + sway;
-      const halfW = Math.max(2, Math.round((ray.width * ray.spread * 0.5) / P * 0.9));
-      const pulse = 0.85 + 0.15 * Math.sin(t * ray.speed * 1.3 + ray.phase);
-      for (let dx = -halfW; dx <= halfW; dx++) {
-        const x = Math.round(cx) + dx;
-        if (x < 0 || x >= bgPixW) continue;
-        const u = Math.abs(dx) / halfW;
-        // 断续：按列分组留出缺口
-        const grp = Math.floor((x + ray.seed) / 3);
-        const hv = ((grp * 2654435761) ^ (ray.seed * 40503)) >>> 0;
-        if ((hv % 5) === 0) continue;
-        const sy = Math.round(sandYAt(x * P) / P);
-        const band = u < 0.45 ? 0 : 1;
-        const a = pc[3] * (band === 0 ? 1 : 0.55) * pulse * (theme.rayGain == null ? 1 : theme.rayGain);
-        ctx.fillStyle = "rgba(" + pc[0] + ", " + pc[1] + ", " + pc[2] + ", " + a.toFixed(3) + ")";
-        // 沙面顶边及下方 1–3 行，随列错落
-        const rows = band === 0 ? 2 + (hv % 2) : 1 + (hv % 2);
-        const y0 = sy + ((hv >> 3) % 2);
-        ctx.fillRect(x * P, y0 * P, P, rows * P);
-        // 再往下零星一小段，形成破碎光斑
-        if ((hv % 3) === 1 && band === 0) ctx.fillRect(x * P, (y0 + rows + 2) * P, P, P);
+    blitPix(ctx, lfBeamCanvas, 0, 0);
+    ctx.restore();
+  }
+
+  // 沙面焦散：沿沙面轮廓取同一光场在该深度的亮度，亮光束落点自然形成流动亮纹
+  function drawSandCaustics(t) {
+    updateLightField(t);
+    const prm = LF_PARAMS[lightKey] || LF_PARAMS.day;
+    const P = BG_PX;
+    const sd = lfSandImg.data;
+    sd.fill(0);
+    const col = prm.color;
+    for (let x = 0; x < lfW; x++) {
+      const sy = Math.round(sandYAt((x + 0.5) * P) / P);
+      lfSandRow[x] = sy;
+      if (sy >= lfH) continue;
+      const yTop = Math.max(0, sy - 1);
+      // 取沙面附近 3 行中的最大亮度，避免光束刚好落在轮廓上一行之外
+      let lv = 0;
+      for (let y = yTop; y <= Math.min(lfH - 1, sy + 1); y++) {
+        const v = lfLevel[y * lfW + x];
+        if (v > lv) lv = v;
+      }
+      if (lv === 0) continue;
+      const s = prm.strength[lv] * prm.gain * prm.caustic * 2.1;
+      const rows = lv >= 3 ? 4 : lv === 2 ? 3 : 2;
+      for (let r = 0; r < rows; r++) {
+        const y = sy + r;
+        if (y < 0 || y >= lfH) continue;
+        const o = (y * lfW + x) * 4;
+        const f = s * (1 - r / (rows + 1));
+        sd[o] = Math.min(255, Math.round(col[0] * f));
+        sd[o + 1] = Math.min(255, Math.round(col[1] * f));
+        sd[o + 2] = Math.min(255, Math.round(col[2] * f));
+        sd[o + 3] = 255;
       }
     }
+    lfSandCtx.putImageData(lfSandImg, 0, 0);
+    ctx.save();
+    ctx.globalCompositeOperation = "screen";
+    blitPix(ctx, lfSandCanvas, 0, 0);
     ctx.restore();
+  }
+
+  // 鱼身受光：返回鱼所在位置的光场亮度 0..1
+  function fishBeamAt(x, y) {
+    if (!lfLevel) return 0;
+    const px = Math.max(0, Math.min(lfW - 1, Math.floor(x / BG_PX)));
+    const py = Math.max(0, Math.min(lfH - 1, Math.floor(y / BG_PX)));
+    const prm = LF_PARAMS[lightKey] || LF_PARAMS.day;
+    return (lfLevel[py * lfW + px] / 4) * prm.fish * Math.min(1.2, prm.gain * 1.6 + 0.2);
   }
 
   function drawWaterBackground(t) {
     // 像素水体色带（预渲染）
     blitPix(ctx, bgWaterCanvas, 0, 0);
 
-    // 水面斜射像素光束（预渲染小图 + 整像素平移 + 滤色提亮，让光束像照亮水体而不是贴上去的条带）
-    ctx.save();
-    ctx.globalCompositeOperation = "screen";
-    for (let i = 0; i < rays.length; i++) {
-      const ray = rays[i];
-      if (!rayVisible(ray)) continue;
-      const sway = raySwayPix(ray, t);
-      ctx.globalAlpha = 0.86 + 0.14 * Math.sin(t * ray.speed * 1.3 + ray.phase);
-      blitPix(ctx, ray.sprite, ray.spriteLeft + sway, 0);
-    }
-    ctx.restore();
+    // 水面折射光束：实时物理光场（滤色叠加，像素块边缘）
+    drawLightBeams(t);
 
     // 顶部像素水面：阶梯波纹 + 亮色反光短横线
     ctx.save();
@@ -1579,7 +1768,7 @@
     if (loc === EngineMod.LOCOMOTION.OTTER_SURFACE && f.speciesId === "haita") ctx.scale(1, -1);
     ctx.scale(pxScale * pulseX, pxScale * pulseX);
 
-    const atlas = tintedAtlas2D(baked, fishFogAmount(zNorm));
+    const atlas = tintedAtlas2D(baked, fishFogAmount(zNorm), fishBeamLevel2D(f.x, drawY));
     const atlasStride = baked.atlasStride;
     const layerPresent = baked.layerPresent;
     const pecMeta = baked.pecMeta;
@@ -1770,12 +1959,28 @@
     const f = theme.fogFar == null ? 0 : theme.fogFar;
     return near + (f - near) * far * far * 0.6 + (f - near) * far * 0.4;
   }
+
+  // 光场亮度分档：GL 直接用连续档位比例（着色器逐像素采样），2D 量化为 4 档以便缓存
+  function fishBeamLevelGL(x, y) {
+    if (!lfLevel) return 0;
+    const prm = LF_PARAMS[lightKey] || LF_PARAMS.day;
+    return prm.fish;
+  }
+  function fishBeamLevel2D(x, y) {
+    if (!lfLevel) return 0;
+    const px = Math.max(0, Math.min(lfW - 1, Math.floor(x / BG_PX)));
+    const py = Math.max(0, Math.min(lfH - 1, Math.floor(y / BG_PX)));
+    const lv = lfLevel[py * lfW + px];
+    return lv <= 1 ? 0 : lv === 2 ? 1 : lv === 3 ? 2 : 3;
+  }
   // Canvas 2D 回退：按「时段 + 雾量档位」缓存染色后的图集副本，绘制路径本身不变
-  function tintedAtlas2D(baked, fog) {
+  // beam：光场亮度档 0..3，鱼游进亮光束时整体提亮并带一点光束色
+  function tintedAtlas2D(baked, fog, beam) {
     const tint = theme.fishTint || [1, 1, 1];
     const fogC = theme.fogColor || [0, 0, 0];
     const bucket = Math.round(fog * 24);
-    const key = lightKey + ":" + bucket;
+    beam = beam || 0;
+    const key = lightKey + ":" + bucket + ":" + beam;
     let cache = baked._tintCache;
     if (!cache) cache = baked._tintCache = new Map();
     const hit = cache.get(key);
@@ -1792,12 +1997,19 @@
     for (let i = 0; i < d.length; i += 4) {
       if (d[i + 3] === 0) continue;
       for (let k = 0; k < 3; k++) {
-        const v = Math.min(255, d[i + k] * tint[k]);
-        d[i + k] = Math.round(v + (fogC[k] * 255 - v) * fk);
+        let v = Math.min(255, d[i + k] * tint[k]);
+        v = v + (fogC[k] * 255 - v) * fk;
+        if (beam > 0) {
+          const prm = LF_PARAMS[lightKey] || LF_PARAMS.day;
+          const amt = (beam / 3) * prm.fish * Math.min(1.2, prm.gain * 1.6 + 0.2);
+          v = v + (255 - v) * amt * 0.6;
+          v = v + (prm.color[k] - v) * amt * 0.22;
+        }
+        d[i + k] = Math.round(Math.min(255, v));
       }
     }
     g.putImageData(img, 0, 0);
-    if (cache.size > 48) cache.clear();
+    if (cache.size > 160) cache.clear();
     cache.set(key, c);
     return c;
   }
@@ -1824,6 +2036,10 @@
   let glLocAlpha = null;
   let glLocClip = null;
   let glLocTex = null;
+  let glLocLightTex = null;
+  let glLocLightScale = null;
+  let glLocBeam = null;
+  let glLocBeamColor = null;
   const glTexCache = new Map();
 
   const GL_VS = [
@@ -1832,13 +2048,13 @@
     "attribute vec4 aSrc;",
     "uniform vec2 uViewSize;",
     "varying vec2 vUV;",
-    "varying float vScreenY;",
+    "varying vec2 vScreen;",
     "varying vec4 vSrc;",
     "void main() {",
     "  vec2 ndc = vec2((aPos.x / uViewSize.x) * 2.0 - 1.0, 1.0 - (aPos.y / uViewSize.y) * 2.0);",
     "  gl_Position = vec4(ndc, 0.0, 1.0);",
     "  vUV = aUV;",
-    "  vScreenY = aPos.y;",
+    "  vScreen = aPos;",
     "  vSrc = aSrc;",
     "}",
   ].join("\n");
@@ -1859,18 +2075,25 @@
     "uniform vec3 uTint;",
     "uniform vec3 uFogColor;",
     "uniform float uFog;",
+    "uniform sampler2D uLightTex;",
+    "uniform vec2 uLightScale;",
+    "uniform float uBeam;",
+    "uniform vec3 uBeamColor;",
     "varying vec2 vUV;",
-    "varying float vScreenY;",
+    "varying vec2 vScreen;",
     "varying vec4 vSrc;",
     "void main() {",
-    "  if (vScreenY > uClipY) discard;",
+    "  if (vScreen.y > uClipY) discard;",
     "  vec2 t = vUV / uTexel;",
     "  if (t.x < vSrc.x || t.y < vSrc.y || t.x > vSrc.z || t.y > vSrc.w) discard;",
     "  vec4 c = texture2D(uTex, vUV);",
     "  if (c.a <= 0.004) discard;",
     "  vec3 rgb = min(c.rgb * uTint, vec3(c.a));",
     "  rgb = mix(rgb, uFogColor * c.a, uFog);",
-    "  gl_FragColor = vec4(rgb, c.a) * uAlpha;",
+    "  float beam = texture2D(uLightTex, vScreen * uLightScale).r * uBeam;",
+    "  rgb = rgb + (vec3(c.a) - rgb) * beam * 0.6;",
+    "  rgb = mix(rgb, uBeamColor * c.a, beam * 0.22);",
+    "  gl_FragColor = vec4(min(rgb, vec3(c.a)), c.a) * uAlpha;",
     "}",
   ].join("\n");
 
@@ -1909,6 +2132,11 @@
     glLocTint = gl.getUniformLocation(prog, "uTint");
     glLocFogColor = gl.getUniformLocation(prog, "uFogColor");
     glLocFog = gl.getUniformLocation(prog, "uFog");
+    glLocLightTex = gl.getUniformLocation(prog, "uLightTex");
+    glLocLightScale = gl.getUniformLocation(prog, "uLightScale");
+    glLocBeam = gl.getUniformLocation(prog, "uBeam");
+    glLocBeamColor = gl.getUniformLocation(prog, "uBeamColor");
+    lfGlTex = null;
     glLocSrcAttr = gl.getAttribLocation(prog, "aSrc");
 
     glVbo = gl.createBuffer();
@@ -2032,9 +2260,30 @@
   // 当前批次的鱼体环境色 / 水雾（每条鱼一组，批次在每条鱼结束时 flush）
   let batchTint = [1, 1, 1];
   let batchFog = 0;
-  function glSetFishLight(tint, fog) {
+  let batchBeam = 0;
+  function glSetFishLight(tint, fog, beam) {
     batchTint = tint;
     batchFog = fog;
+    batchBeam = beam || 0;
+  }
+
+  // 光场贴图绑定到纹理单元 1（最近邻，保持像素块）
+  function glBindLightField() {
+    gl.activeTexture(gl.TEXTURE1);
+    if (!lfGlTex) {
+      lfGlTex = glMakeTexture();
+      gl.uniform1i(glLocLightTex, 1);
+    }
+    gl.bindTexture(gl.TEXTURE_2D, lfGlTex);
+    if (lfGlDirty && lfFishCanvas) {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, lfFishCanvas);
+      lfGlDirty = false;
+    }
+    const lw = Math.max(1, lfW) * BG_PX;
+    const lh = Math.max(1, lfH) * BG_PX;
+    gl.uniform2f(glLocLightScale, 1 / lw, 1 / lh);
+    const prm = LF_PARAMS[lightKey] || LF_PARAMS.day;
+    gl.uniform3f(glLocBeamColor, prm.color[0] / 255, prm.color[1] / 255, prm.color[2] / 255);
   }
 
   function glFlushBatch() {
@@ -2043,6 +2292,9 @@
     const fc = theme.fogColor || [0, 0, 0];
     gl.uniform3f(glLocFogColor, fc[0], fc[1], fc[2]);
     gl.uniform1f(glLocFog, batchFog);
+    glBindLightField();
+    gl.uniform1f(glLocBeam, batchBeam);
+    gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, batchTex);
     gl.uniform1f(glLocAlpha, batchAlpha);
     gl.uniform1f(glLocClip, batchClip);
@@ -2360,7 +2612,7 @@
     }
 
     // 整条鱼（含远/近侧可活动胸鳍 + 海马高频扇动背鳍 + 全身切片）依然合并为同一批：1 次 bufferSubData + 1 次 drawElements！
-    glSetFishLight(theme.fishTint || [1, 1, 1], fishFogAmount(zNorm));
+    glSetFishLight(theme.fishTint || [1, 1, 1], fishFogAmount(zNorm), fishBeamLevelGL(f.x, drawY));
     glBeginBatch(tex, alpha, clipY, 1 / texW, 1 / texH);
 
     const limbMetaGL = baked.limbMeta;
@@ -2826,7 +3078,7 @@
     drawPlantList(plantsBack, engine.time);
     // 3. 沙石缸底 + 鱼游动阴影
     drawSandbed(snap);
-    drawSandLightPatches(engine.time);
+    drawSandCaustics(engine.time);
     // 4. 按景深 z 从远到近排序绘制全部像素堆叠鱼
     snap.sort((a, b) => a.z - b.z);
     const hitBoxes = [];
@@ -2882,7 +3134,7 @@
     if (fgCanvas) fgCanvas.classList.add("renderer-off");
   }
   window.YuceAquarium.renderer = useGL ? "webgl" : "2d";
-  window.YuceAquarium.getLighting = function () { return { mode: lightMode, light: lightKey }; };
+  window.YuceAquarium.getLighting = function () { return { mode: lightMode, light: lightKey, lightFieldMs: Math.round(lfMs * 1000) / 1000, renderMs: Math.round(avgRenderMs * 100) / 100 }; };
   window.YuceAquarium.setLightMode = function (m) { setLightMode(m, true); };
   window.YuceAquarium.glStats = glStats;
   window.YuceAquarium.getLimbStates = function (f) {
