@@ -653,16 +653,32 @@
       bubbles.push(makeBubble(rng, true));
     }
 
-    // 斜射丁达尔光线
+    // 斜射丁达尔光线：宽窄、间距错开，整体从画面上方偏一侧的光源向外呈扇形散开
     rays = [];
-    for (let i = 0; i < 5; i++) {
+    const rayLayout = [
+      { xFrac: 0.07, width: 54 },
+      { xFrac: 0.21, width: 104 },
+      { xFrac: 0.37, width: 40 },
+      { xFrac: 0.55, width: 82 },
+      { xFrac: 0.72, width: 60 },
+      { xFrac: 0.9, width: 118 },
+    ];
+    const sourceX = 0.36; // 光源在画面上方、略偏左
+    for (let i = 0; i < rayLayout.length; i++) {
+      const lay = rayLayout[i];
+      const xFrac = lay.xFrac + (rng() - 0.5) * 0.03;
       rays.push({
-        xFrac: 0.12 + i * 0.19 + (rng() - 0.5) * 0.05,
-        width: 75 + rng() * 95,
-        slant: 140 + rng() * 80,
+        xFrac,
+        width: lay.width * (0.92 + rng() * 0.16),
+        spread: 1.35 + rng() * 0.3,
+        // 扇形：离光源越远的光束越向外倾斜
+        slant: (xFrac - sourceX) * viewH * 0.62 + (rng() - 0.5) * 18,
         phase: rng() * Math.PI * 2,
-        speed: 0.35 + rng() * 0.25,
+        speed: 0.22 + rng() * 0.16,
+        swayAmp: 7 + rng() * 7,
+        seed: Math.floor(rng() * 97),
         alpha: 0.065 + rng() * 0.05,
+        nightSkip: i === 1 || i === 4,
       });
     }
   }
@@ -747,9 +763,13 @@
       stoneShadow: "#9c885f", stoneHi: "#f4ecd6",
       shadowRGB: "24, 55, 76", shadowBoost: 0,
       bubble: { "#": "rgba(230, 250, 255, 0.9)", o: "rgba(214, 244, 252, 0.45)", "*": "#ffffff" },
+      // 鱼体时段环境色 / 景深水雾：tint 乘色，fog 为远处鱼向水色混合的比例
+      fishTint: [1.0, 1.0, 1.0], fogColor: [0.30, 0.60, 0.78], fogNear: 0.0, fogFar: 0.16,
+      rayGain: 1.0, rayCount: 6,
+      patch: [214, 244, 255, 0.62],
     },
     afternoon: {
-      water: ["#cdeee4", "#b2e2da", "#95d3d2", "#79c2ca", "#61aec0", "#4f9ab4", "#4287a6", "#387596", "#306586", "#295676"],
+      water: ["#b9dbe6", "#a3cddd", "#8cbdd2", "#77acc6", "#649bba", "#548aad", "#477a9f", "#3d6b90", "#345c80", "#2c4e70"],
       sand: ["#f1dcae", "#e8cd97", "#dcbc83", "#cfab72", "#c09a63"],
       rayBright: [255, 236, 176, 140], rayDim: [255, 214, 132, 108],
       surf: "rgba(255, 226, 160, 0.6)", surfLine: "#fff1c4",
@@ -768,27 +788,33 @@
       stoneShadow: "#a08456", stoneHi: "#fbf0d2",
       shadowRGB: "40, 50, 66", shadowBoost: 0,
       bubble: { "#": "rgba(255, 246, 222, 0.9)", o: "rgba(255, 236, 196, 0.42)", "*": "#fffdf2" },
+      fishTint: [1.0, 0.95, 0.86], fogColor: [0.36, 0.58, 0.66], fogNear: 0.02, fogFar: 0.20,
+      rayGain: 1.0, rayCount: 6,
+      patch: [255, 214, 140, 0.66],
     },
     night: {
       water: ["#3a5a8e", "#32507f", "#2b4671", "#253d64", "#203558", "#1b2e4d", "#172843", "#14223a", "#111d32", "#0e182a"],
-      sand: ["#8f8a78", "#827d6c", "#757060", "#686454", "#5c584a"],
+      sand: ["#313644", "#2c313e", "#272c38", "#222732", "#1e222c"],
       rayBright: [206, 224, 255, 118], rayDim: [168, 196, 240, 88],
       surf: "rgba(176, 204, 246, 0.42)", surfLine: "#d6e4ff",
       plants: [
-        { outline: "#0f2e26", dark: "#174436", mid: "#225c46", light: "#34785a", tip: "#4c9068" },
-        { outline: "#10302c", dark: "#18483e", mid: "#24604e", light: "#367c62", tip: "#4e946e" },
-        { outline: "#142e22", dark: "#1c4430", mid: "#285c3e", light: "#3c7850", tip: "#54905e" },
+        { outline: "#0a2220", dark: "#11352e", mid: "#19483c", light: "#265e4c", tip: "#38725a" },
+        { outline: "#0b2424", dark: "#123832", mid: "#1a4c42", light: "#286252", tip: "#3a7660" },
+        { outline: "#0e221c", dark: "#15362a", mid: "#1e4a36", light: "#2c6044", tip: "#3e7450" },
       ],
-      dune: "#6e6c60", duneD: "#605e54", edge: "#a6a48e", edgeD: "#5a584c", ripple: "#5e5c50", rippleL: "#96947f",
+      dune: "#282c38", duneD: "#222632", edge: "#485066", edgeD: "#20242e", ripple: "#21252f", rippleL: "#3e4558",
       stones: [
-        { base: "#6e6c62", light: "#8e8c7e", dark: "#52504a", line: "#34332e" },
-        { base: "#626a6c", light: "#828c8e", dark: "#484f52", line: "#2e3336" },
-        { base: "#76705e", light: "#96907a", dark: "#56523f", line: "#36332a" },
-        { base: "#5a646e", light: "#7a8690", dark: "#424a52", line: "#2a3036" },
+        { base: "#444856", light: "#5c6274", dark: "#323642", line: "#20232c" },
+        { base: "#404a56", light: "#586472", dark: "#2e3640", line: "#1e242c" },
+        { base: "#484a54", light: "#606470", dark: "#34363e", line: "#22242a" },
+        { base: "#3c4654", light: "#546070", dark: "#2c3440", line: "#1c222c" },
       ],
-      stoneShadow: "#4e4c42", stoneHi: "#b4b8c4",
+      stoneShadow: "#2a2e38", stoneHi: "#7c869c",
       shadowRGB: "4, 10, 24", shadowBoost: 0.06,
       bubble: { "#": "rgba(206, 226, 255, 0.85)", o: "rgba(170, 200, 240, 0.32)", "*": "#eef4ff" },
+      fishTint: [0.72, 0.78, 0.92], fogColor: [0.09, 0.14, 0.27], fogNear: 0.04, fogFar: 0.26,
+      rayGain: 0.62, rayCount: 4,
+      patch: [170, 196, 240, 0.42],
     },
   };
   const LIGHT_STORE_KEY = "yuce.aquarium.light.v1";
@@ -872,42 +898,64 @@
     [plantLayerFront, plantLayerFrontCtx] = makePixCanvas(bgPixW, bgPixH);
   }
 
+  // 光束横向 3 层实心低透明度色带：亮芯 / 中间带 / 淡外缘（不做点阵抖动）
+  const RAY_CORE_A = 0.62;
+  const RAY_MID_A = 0.38;
+  const RAY_EDGE_A = 0.17;
+  // 沿水深的阶梯衰减（分段常数，段间不抖动）
+  const RAY_FADE_STEPS = [1.0, 0.92, 0.82, 0.7, 0.58, 0.46, 0.34, 0.23, 0.13, 0.05];
+
+  function raySwayPix(ray, t) {
+    return Math.round((Math.sin(t * ray.speed + ray.phase) * ray.swayAmp) / BG_PX);
+  }
+  function rayVisible(ray) {
+    return !(lightKey === "night" && ray.nightSkip);
+  }
+
   function bakeRay(ray) {
     const topX = (viewW * ray.xFrac) / BG_PX;
     const slant = ray.slant / BG_PX;
-    const wTop = (ray.width * 0.9) / BG_PX;
-    const wBot = (ray.width * 1.3) / BG_PX;
+    const wTop = (ray.width * 0.85) / BG_PX;
+    const wBot = (ray.width * ray.spread) / BG_PX;
     const bottom = Math.ceil((viewH * 0.9) / BG_PX);
-    const left = Math.floor(Math.min(topX - wTop * 0.5, topX + slant - wBot * 0.5) - 2);
-    const right = Math.ceil(Math.max(topX + wTop * 0.5, topX + slant + wBot * 0.5) + 2);
+    const left = Math.floor(Math.min(topX - wTop * 0.5, topX + slant - wBot * 0.5) - 3);
+    const right = Math.ceil(Math.max(topX + wTop * 0.5, topX + slant + wBot * 0.5) + 3);
     const w = Math.max(1, right - left);
     const h = Math.max(1, bottom + 1);
     const [c, g] = makePixCanvas(w, h);
     const img = g.createImageData(w, h);
     const d = img.data;
-    const strength = 0.8 + ray.alpha * 3.0;
+    const rc = theme.rayBright;
+    const gain = theme.rayGain == null ? 1 : theme.rayGain;
     for (let y = 0; y < h; y++) {
       const f = y / Math.max(1, bottom);
       const cx = topX + slant * f;
-      const halfW = (wTop + (wBot - wTop) * f) * 0.5;
-      // 越往下越淡，底部抖动消散
-      const fade = Math.pow(1 - f, 0.8);
+      const halfW = Math.max(1, (wTop + (wBot - wTop) * f) * 0.5);
+      const fade = RAY_FADE_STEPS[Math.min(RAY_FADE_STEPS.length - 1, Math.floor(f * RAY_FADE_STEPS.length))];
+      // 边缘每 4 行一阶，左右各自偶尔外扩/内收 1 像素，形成自然的阶梯边缘
+      const seg = Math.floor(y / 4);
+      const jl = ((seg * 7 + ray.seed) % 5 === 0) ? 1 : (((seg * 3 + ray.seed) % 7 === 0) ? -1 : 0);
+      const jr = ((seg * 5 + ray.seed * 2) % 6 === 0) ? 1 : (((seg * 11 + ray.seed) % 7 === 0) ? -1 : 0);
+      const xL = Math.round(cx - halfW) + jl;
+      const xR = Math.round(cx + halfW) + jr;
+      const span = Math.max(1, xR - xL);
+      const coreHalf = Math.max(0, Math.round(span * 0.2));
+      const midHalf = Math.max(coreHalf + 1, Math.round(span * 0.36));
+      const mid = (xL + xR) * 0.5;
       for (let x = 0; x < w; x++) {
-        const gx = x + left + 0.5;
-        const u = Math.abs(gx - cx) / Math.max(0.5, halfW);
-        if (u > 1) continue;
-        // 光束内部：中心实心，边缘用抖动过渡成像素颗粒
-        // 光束内部实心，只有两侧边缘与下端用抖动过渡成像素颗粒
-        let dens = fade * strength;
-        if (u > 0.78) dens *= 1 - (u - 0.78) / 0.22 * 0.7;
-        if (dens < 0.97 && dens <= bayer4(x + left, y) * 0.8) continue;
+        const gx = x + left;
+        if (gx < xL || gx >= xR) continue;
+        const dist = Math.abs(gx + 0.5 - mid);
+        let a = RAY_EDGE_A;
+        if (dist <= coreHalf) a = RAY_CORE_A;
+        else if (dist <= midHalf) a = RAY_MID_A;
+        a *= fade * gain;
+        if (a < 0.006) continue;
         const o = (y * w + x) * 4;
-        const bright = u < 0.35 && f < 0.5;
-        const rc = bright ? theme.rayBright : theme.rayDim;
         d[o] = rc[0];
         d[o + 1] = rc[1];
         d[o + 2] = rc[2];
-        d[o + 3] = rc[3];
+        d[o + 3] = Math.round(Math.min(1, a) * 255);
       }
     }
     g.putImageData(img, 0, 0);
@@ -916,16 +964,58 @@
     ray.spriteH = h;
   }
 
+  // 光束落在沙面上的断续像素光斑：与光束摆动同步，只画在沙面轮廓以内
+  function drawSandLightPatches(t) {
+    const P = BG_PX;
+    const pc = theme.patch;
+    if (!pc) return;
+    ctx.save();
+    ctx.globalCompositeOperation = "screen";
+    ctx.imageSmoothingEnabled = false;
+    const landF = 0.86;
+    for (let i = 0; i < rays.length; i++) {
+      const ray = rays[i];
+      if (!rayVisible(ray)) continue;
+      const sway = raySwayPix(ray, t);
+      const topX = (viewW * ray.xFrac) / P;
+      const cx = topX + (ray.slant / P) * landF + sway;
+      const halfW = Math.max(2, Math.round((ray.width * ray.spread * 0.5) / P * 0.9));
+      const pulse = 0.85 + 0.15 * Math.sin(t * ray.speed * 1.3 + ray.phase);
+      for (let dx = -halfW; dx <= halfW; dx++) {
+        const x = Math.round(cx) + dx;
+        if (x < 0 || x >= bgPixW) continue;
+        const u = Math.abs(dx) / halfW;
+        // 断续：按列分组留出缺口
+        const grp = Math.floor((x + ray.seed) / 3);
+        const hv = ((grp * 2654435761) ^ (ray.seed * 40503)) >>> 0;
+        if ((hv % 5) === 0) continue;
+        const sy = Math.round(sandYAt(x * P) / P);
+        const band = u < 0.45 ? 0 : 1;
+        const a = pc[3] * (band === 0 ? 1 : 0.55) * pulse * (theme.rayGain == null ? 1 : theme.rayGain);
+        ctx.fillStyle = "rgba(" + pc[0] + ", " + pc[1] + ", " + pc[2] + ", " + a.toFixed(3) + ")";
+        // 沙面顶边及下方 1–3 行，随列错落
+        const rows = band === 0 ? 2 + (hv % 2) : 1 + (hv % 2);
+        const y0 = sy + ((hv >> 3) % 2);
+        ctx.fillRect(x * P, y0 * P, P, rows * P);
+        // 再往下零星一小段，形成破碎光斑
+        if ((hv % 3) === 1 && band === 0) ctx.fillRect(x * P, (y0 + rows + 2) * P, P, P);
+      }
+    }
+    ctx.restore();
+  }
+
   function drawWaterBackground(t) {
     // 像素水体色带（预渲染）
     blitPix(ctx, bgWaterCanvas, 0, 0);
 
-    // 水面斜射像素光束（预渲染小图 + 整像素平移 + 透明度调制）
+    // 水面斜射像素光束（预渲染小图 + 整像素平移 + 滤色提亮，让光束像照亮水体而不是贴上去的条带）
     ctx.save();
+    ctx.globalCompositeOperation = "screen";
     for (let i = 0; i < rays.length; i++) {
       const ray = rays[i];
-      const sway = Math.round((Math.sin(t * ray.speed + ray.phase) * 28) / BG_PX);
-      ctx.globalAlpha = 0.82 + 0.18 * Math.sin(t * ray.speed * 1.3 + ray.phase);
+      if (!rayVisible(ray)) continue;
+      const sway = raySwayPix(ray, t);
+      ctx.globalAlpha = 0.86 + 0.14 * Math.sin(t * ray.speed * 1.3 + ray.phase);
       blitPix(ctx, ray.sprite, ray.spriteLeft + sway, 0);
     }
     ctx.restore();
@@ -1489,7 +1579,7 @@
     if (loc === EngineMod.LOCOMOTION.OTTER_SURFACE && f.speciesId === "haita") ctx.scale(1, -1);
     ctx.scale(pxScale * pulseX, pxScale * pulseX);
 
-    const atlas = baked.atlas;
+    const atlas = tintedAtlas2D(baked, fishFogAmount(zNorm));
     const atlasStride = baked.atlasStride;
     const layerPresent = baked.layerPresent;
     const pecMeta = baked.pecMeta;
@@ -1672,6 +1762,46 @@
   }
 
 
+  // ---------- 鱼体时段环境色 + 景深水雾 ----------
+  // zNorm：0 最远、1 最近。远处的鱼更多混入该时段的水色。
+  function fishFogAmount(zNorm) {
+    const far = 1 - Math.max(0, Math.min(1, zNorm));
+    const near = theme.fogNear || 0;
+    const f = theme.fogFar == null ? 0 : theme.fogFar;
+    return near + (f - near) * far * far * 0.6 + (f - near) * far * 0.4;
+  }
+  // Canvas 2D 回退：按「时段 + 雾量档位」缓存染色后的图集副本，绘制路径本身不变
+  function tintedAtlas2D(baked, fog) {
+    const tint = theme.fishTint || [1, 1, 1];
+    const fogC = theme.fogColor || [0, 0, 0];
+    const bucket = Math.round(fog * 24);
+    const key = lightKey + ":" + bucket;
+    let cache = baked._tintCache;
+    if (!cache) cache = baked._tintCache = new Map();
+    const hit = cache.get(key);
+    if (hit) return hit;
+    const src = baked.atlas;
+    const c = document.createElement("canvas");
+    c.width = src.width;
+    c.height = src.height;
+    const g = c.getContext("2d");
+    g.drawImage(src, 0, 0);
+    const img = g.getImageData(0, 0, c.width, c.height);
+    const d = img.data;
+    const fk = bucket / 24;
+    for (let i = 0; i < d.length; i += 4) {
+      if (d[i + 3] === 0) continue;
+      for (let k = 0; k < 3; k++) {
+        const v = Math.min(255, d[i + k] * tint[k]);
+        d[i + k] = Math.round(v + (fogC[k] * 255 - v) * fk);
+      }
+    }
+    g.putImageData(img, 0, 0);
+    if (cache.size > 48) cache.clear();
+    cache.set(key, c);
+    return c;
+  }
+
   // ---------- 3b. WebGL 1.0 批处理鱼层（每条鱼 1 次 drawElements；不可用时自动回退 Canvas 2D） ----------
   const glCanvas = document.getElementById("tank-gl");
   const fgCanvas = document.getElementById("tank-fg");
@@ -1726,6 +1856,9 @@
     "uniform float uAlpha;",
     "uniform float uClipY;",
     "uniform vec2 uTexel;",
+    "uniform vec3 uTint;",
+    "uniform vec3 uFogColor;",
+    "uniform float uFog;",
     "varying vec2 vUV;",
     "varying float vScreenY;",
     "varying vec4 vSrc;",
@@ -1735,7 +1868,9 @@
     "  if (t.x < vSrc.x || t.y < vSrc.y || t.x > vSrc.z || t.y > vSrc.w) discard;",
     "  vec4 c = texture2D(uTex, vUV);",
     "  if (c.a <= 0.004) discard;",
-    "  gl_FragColor = c * uAlpha;",
+    "  vec3 rgb = min(c.rgb * uTint, vec3(c.a));",
+    "  rgb = mix(rgb, uFogColor * c.a, uFog);",
+    "  gl_FragColor = vec4(rgb, c.a) * uAlpha;",
     "}",
   ].join("\n");
 
@@ -1771,6 +1906,9 @@
     glLocTex = gl.getUniformLocation(prog, "uTex");
     glLocTexel = gl.getUniformLocation(prog, "uTexel");
     glLocHalf = gl.getUniformLocation(prog, "uHalfDevPx");
+    glLocTint = gl.getUniformLocation(prog, "uTint");
+    glLocFogColor = gl.getUniformLocation(prog, "uFogColor");
+    glLocFog = gl.getUniformLocation(prog, "uFog");
     glLocSrcAttr = gl.getAttribLocation(prog, "aSrc");
 
     glVbo = gl.createBuffer();
@@ -1816,6 +1954,9 @@
   let glLocSrcAttr = -1;
   let glLocTexel = null;
   let glLocHalf = null;
+  let glLocTint = null;
+  let glLocFogColor = null;
+  let glLocFog = null;
 
   function glMakeTexture() {
     const tex = gl.createTexture();
@@ -1888,8 +2029,20 @@
   let batchClip = 1e9;
   let batchTexelW = 1, batchTexelH = 1;
 
+  // 当前批次的鱼体环境色 / 水雾（每条鱼一组，批次在每条鱼结束时 flush）
+  let batchTint = [1, 1, 1];
+  let batchFog = 0;
+  function glSetFishLight(tint, fog) {
+    batchTint = tint;
+    batchFog = fog;
+  }
+
   function glFlushBatch() {
     if (glQuadCount === 0) return;
+    gl.uniform3f(glLocTint, batchTint[0], batchTint[1], batchTint[2]);
+    const fc = theme.fogColor || [0, 0, 0];
+    gl.uniform3f(glLocFogColor, fc[0], fc[1], fc[2]);
+    gl.uniform1f(glLocFog, batchFog);
     gl.bindTexture(gl.TEXTURE_2D, batchTex);
     gl.uniform1f(glLocAlpha, batchAlpha);
     gl.uniform1f(glLocClip, batchClip);
@@ -2113,6 +2266,7 @@
       const ry = projH * 0.62 + 10;
       if (glQuadCount > 0) glFlushBatch();
       prepareSelectionTexture(rx, ry);
+      glSetFishLight([1, 1, 1], 0);
       glBeginBatch(selTex, 1, clipY, 1 / selTexW, 1 / selTexH);
       mIdentity();
       glPushQuad(f.x - selCssW * 0.5, drawY - selCssH * 0.5, selCssW, selCssH, 0, 0, selTexW, selTexH, selTexW, selTexH);
@@ -2206,6 +2360,7 @@
     }
 
     // 整条鱼（含远/近侧可活动胸鳍 + 海马高频扇动背鳍 + 全身切片）依然合并为同一批：1 次 bufferSubData + 1 次 drawElements！
+    glSetFishLight(theme.fishTint || [1, 1, 1], fishFogAmount(zNorm));
     glBeginBatch(tex, alpha, clipY, 1 / texW, 1 / texH);
 
     const limbMetaGL = baked.limbMeta;
@@ -2671,6 +2826,7 @@
     drawPlantList(plantsBack, engine.time);
     // 3. 沙石缸底 + 鱼游动阴影
     drawSandbed(snap);
+    drawSandLightPatches(engine.time);
     // 4. 按景深 z 从远到近排序绘制全部像素堆叠鱼
     snap.sort((a, b) => a.z - b.z);
     const hitBoxes = [];
